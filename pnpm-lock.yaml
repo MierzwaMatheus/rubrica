@@ -228,6 +228,9 @@ importers:
 
   packages/mcp:
     dependencies:
+      '@convex-dev/mcp':
+        specifier: 0.1.0-alpha.7
+        version: 0.1.0-alpha.7(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -871,6 +874,25 @@ packages:
       '@auth/core': ^0.41.1
       convex: ^1.17.0
       react: ^18.2.0 || ^19.0.0-0
+    peerDependenciesMeta:
+      react:
+        optional: true
+
+  '@convex-dev/batch-worker@0.3.5':
+    resolution: {integrity: sha512-kTxLGy1TXRN6WLcENcoRWWnvPshv1sIZp2EpPqGqCB4FxDI7m8tEHUr+jCLdhGtSZT1UHkWtb1w8YYuEzTxHWQ==}
+    peerDependencies:
+      convex: ^1.43.0
+
+  '@convex-dev/mcp@0.1.0-alpha.7':
+    resolution: {integrity: sha512-z5GGX9dipVAjWk5p3+LyL7JPW0CVd9IFaBIPO6Pl/gA3MSlom8LnimKQyaM4/oc3spCqDnD3QGF2CKjrLV/bWQ==}
+    peerDependencies:
+      convex: ^1.43.0
+
+  '@convex-dev/rate-limiter@0.4.3':
+    resolution: {integrity: sha512-IXIEGbZBANC5B23pGmIui7p49kSiltNWyJ7wX7nFmkR396X/Oj9ebgScgxSJMAW7DkhpUtt1NAnQHhjB0v6a/A==}
+    peerDependencies:
+      convex: ^1.43.0
+      react: ^18.2.0 || ^19.0.0
     peerDependenciesMeta:
       react:
         optional: true
@@ -3299,6 +3321,31 @@ packages:
   content-type@2.1.0:
     resolution: {integrity: sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==}
     engines: {node: '>=18'}
+
+  convex-helpers@0.1.138:
+    resolution: {integrity: sha512-tNbionLH90yhyB0OyvaKqLayBYGHKucSlaBOjPmRm4SBPHIlQpEO376M4JrXVYzn1/90OTljP9rWzKvBIWpRWg==}
+    hasBin: true
+    peerDependencies:
+      '@standard-schema/spec': ^1.0.0
+      convex: ^1.49.0
+      hono: ^4.0.5
+      prettier: ^3.0.0
+      react: ^17.0.2 || ^18.0.0 || ^19.0.0
+      typescript: ^5.5 || ^6.0.0 || ^7.0.0
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      '@standard-schema/spec':
+        optional: true
+      hono:
+        optional: true
+      prettier:
+        optional: true
+      react:
+        optional: true
+      typescript:
+        optional: true
+      zod:
+        optional: true
 
   convex-test@0.0.67:
     resolution: {integrity: sha512-UCAzL8pwo4akHs6dppAU3Rbo2Gzdp1KZp9kcsLGFBaL7JuXOfUZFxe16ywQjnyDZ+uQhawjTRx2j6Hd8FoBm5Q==}
@@ -5855,6 +5902,43 @@ snapshots:
     optionalDependencies:
       react: 19.3.1
 
+  '@convex-dev/batch-worker@0.3.5(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)':
+    dependencies:
+      convex: 1.50.0(react@19.3.1)
+      convex-helpers: 0.1.138(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)
+    transitivePeerDependencies:
+      - '@standard-schema/spec'
+      - hono
+      - prettier
+      - react
+      - typescript
+      - zod
+
+  '@convex-dev/mcp@0.1.0-alpha.7(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)':
+    dependencies:
+      '@convex-dev/rate-limiter': 0.4.3(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)
+      convex: 1.50.0(react@19.3.1)
+    transitivePeerDependencies:
+      - '@standard-schema/spec'
+      - hono
+      - prettier
+      - react
+      - typescript
+      - zod
+
+  '@convex-dev/rate-limiter@0.4.3(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)':
+    dependencies:
+      '@convex-dev/batch-worker': 0.3.5(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7)
+      convex: 1.50.0(react@19.3.1)
+    optionalDependencies:
+      react: 19.3.1
+    transitivePeerDependencies:
+      - '@standard-schema/spec'
+      - hono
+      - prettier
+      - typescript
+      - zod
+
   '@edge-runtime/primitives@6.0.0': {}
 
   '@edge-runtime/vm@5.0.0':
@@ -7939,6 +8023,16 @@ snapshots:
   content-type@1.0.5: {}
 
   content-type@2.1.0: {}
+
+  convex-helpers@0.1.138(convex@1.50.0(react@19.3.1))(hono@4.13.17)(prettier@3.10.1)(react@19.3.1)(typescript@5.9.3)(zod@4.6.7):
+    dependencies:
+      convex: 1.50.0(react@19.3.1)
+    optionalDependencies:
+      hono: 4.13.17
+      prettier: 3.10.1
+      react: 19.3.1
+      typescript: 5.9.3
+      zod: 4.6.7
 
   convex-test@0.0.67(convex@1.50.0(react@19.3.1)):
     dependencies:

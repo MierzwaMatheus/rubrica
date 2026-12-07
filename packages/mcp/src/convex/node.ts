@@ -1,0 +1,169 @@
+/**
+ * Conector online, parte que roda numa action Node do Convex (`"use node"`): monta o
+ * mesmo `Runtime` do MCP local e responde às mensagens do MCP.
+ *
+ * As ferramentas chamam as funções públicas do próprio deployment, pela API HTTP, com
+ * um token de 5 minutos do usuário que autorizou o app (assinado com a chave do Convex
+ * Auth do site). Assim papel, plugins, suspensão e auditoria valem como no painel. O
+ * token nunca sai do Convex. A validação dos argumentos usa o Ajv, que gera código e
+ * por isso não roda no runtime padrão do Convex.
+ *
+ * No projeto (gerado pelo CLI, `convex/rubrica/mcpNode.ts`):
+ *
+ * ```ts
+ * "use node";
+ * import { createRpcAction } from "@rubrica/mcp/convex/node";
+ * import theme from "../rubrica.theme.json";
+ * export const rpc = createRpcAction({ theme });
+ * ```
+ */
+import { createPrivateKey, createSign } from "node:crypto";
+import { internalActionGeneric } from "convex/server";
+import { v } from "convex/values";
+import { convexCall, RubricaError, type Args, type RubricaClient } from "../client";
+import { RpcError, handleRpc } from "../rpc";
+import { Runtime, type SessionPort } from "../runtime";
+import { pluginEnabled } from "../state";
+import { CORE_THEME, type ThemeInfo } from "../theme";
+import { AI_CONNECTOR_PLUGIN, WRITE_SCOPE } from "./shared";
+
+/** Validade do token que as ferramentas usam para falar com o backend. */
+export const USER_TOKEN_TTL_SECONDS = 5 * 60;
+
+const base64url = (value: string | Buffer) => Buffer.from(value).toString("base64url");
+
+/**
+ * Token do Convex Auth para o usuário da conexão, no mesmo formato que o login do
+ * painel emite (`sub = <userId>|<sessão>`, emissor = o `.convex.site`, público
+ * "convex"), com `via: "mcp"` para a auditoria saber que veio do conector.
+ */
+export function mintUserToken(opts: { userId: string; connectionId: string; privateKey: string; issuer: string; now?: number; ttlSeconds?: number }): string {
+  const iat = Math.floor((opts.now ?? Date.now()) / 1000);
+  const header = { alg: "RS256", typ: "JWT" };
+  const payload = {
+    sub: `${opts.userId}|mcp-${opts.connectionId}`,
+    iss: opts.issuer,
+    aud: "convex",
+    iat,
+    exp: iat + (opts.ttlSeconds ?? USER_TOKEN_TTL_SECONDS),
+    via: "mcp",
+  };
+  const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
+  const signature = createSign("RSA-SHA256").update(unsigned).end().sign(createPrivateKey(opts.privateKey));
+  return `${unsigned}.${base64url(signature)}`;
+}
+
+/** Cliente da API HTTP do Convex com um token fixo (o do usuário da conexão). */
+export class TokenClient implements RubricaClient {
+  constructor(
+    private readonly convexUrl: string,
+    private readonly token: string,
+  ) {}
+
+  private call(type: "query" | "mutation" | "action", path: string, args: Args = {}) {
+    return convexCall(fetch, this.convexUrl, type, path, args, this.token);
+  }
+  query<T>(path: string, args?: Args) {
+    return this.call("query", path, args) as Promise<T>;
+  }
+  mutation<T>(path: string, args?: Args) {
+    return this.call("mutation", path, args) as Promise<T>;
+  }
+  action<T>(path: string, args?: Args) {
+    return this.call("action", path, args) as Promise<T>;
+  }
+  async upload(url: string, bytes: Uint8Array, contentType: string) {
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": contentType }, body: bytes as unknown as BodyInit });
+    if (!response.ok) throw new RubricaError(`O envio do arquivo falhou (HTTP ${response.status})`, "server");
+    const body = (await response.json()) as { storageId?: string };
+    if (!body.storageId) throw new RubricaError("O Convex não devolveu o storageId do arquivo enviado", "server");
+    return { storageId: body.storageId };
+  }
+}
+
+/** A sessão do conector é a da conexão: não há login nem logout por ferramenta. */
+const CONNECTION_SESSION: SessionPort = {
+  session: () => ({}),
+  signIn: async () => {
+    throw new RubricaError("No conector online o login é o do app: a pessoa autoriza pelo site.", "auth");
+  },
+  signOut: async () => false,
+};
+
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Falta a variável ${name} no Convex (o setup do Rubrica grava).`);
+  return value;
+}
+
+export interface RemoteCall {
+  userId: string;
+  connectionId: string;
+  scopes: string[];
+  clientId?: string;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+export interface RemoteRuntimeOptions {
+  /** Tema do site (`convex/rubrica.theme.json`, gerado pelo CLI). Sem ele, valem as variações do núcleo. */
+  theme?: Omit<ThemeInfo, "source"> & { source?: ThemeInfo["source"] };
+  convexUrl?: string;
+  /** Troca o cliente HTTP (testes). */
+  client?: RubricaClient;
+}
+
+export function remoteRuntime(call: Pick<RemoteCall, "userId" | "connectionId" | "scopes">, opts: RemoteRuntimeOptions = {}): Runtime {
+  const convexUrl = opts.convexUrl ?? requireEnv("CONVEX_CLOUD_URL");
+  const client =
+    opts.client ??
+    new TokenClient(convexUrl, mintUserToken({ userId: call.userId, connectionId: call.connectionId, privateKey: requireEnv("JWT_PRIVATE_KEY"), issuer: requireEnv("CONVEX_SITE_URL") }));
+  const theme: ThemeInfo = opts.theme ? { ...opts.theme, source: opts.theme.source ?? "tema" } : { ...CORE_THEME, problem: "O projeto não informou o tema (rode o update do Rubrica): valem as variações e receitas do núcleo." };
+  return new Runtime(
+    { root: null, name: "conector", convexUrl, source: "conector online", environment: "desconhecido" },
+    CONNECTION_SESSION,
+    client,
+    { defaultDryRun: true, allowPasswordArg: false, stateTtlMs: 60_000, remote: { canWrite: call.scopes.includes(WRITE_SCOPE) } },
+    async () => theme,
+  );
+}
+
+const OFF_MESSAGE = "O conector de IA está desligado neste site. Para usar, ligue o plugin \"Conector de IA\" em Plugins, no painel.";
+
+/** Responde a uma mensagem do MCP. Devolve JSON em texto (o JSON Schema tem chaves como `$schema`, que o Convex não aceita em objetos). */
+export async function remoteRpc(call: RemoteCall, opts: RemoteRuntimeOptions = {}): Promise<string> {
+  const reply = (value: unknown) => JSON.stringify(value);
+  try {
+    const runtime = remoteRuntime(call, opts);
+    const state = await runtime.ensureState();
+    if (state.me && !pluginEnabled(state, AI_CONNECTOR_PLUGIN)) {
+      if (call.method === "tools/call") return reply({ result: { content: [{ type: "text", text: OFF_MESSAGE }], isError: true } });
+      if (call.method === "tools/list") return reply({ result: { tools: [] } });
+      if (call.method === "resources/list") return reply({ result: { resources: [] } });
+      if (call.method === "prompts/list") return reply({ result: { prompts: [] } });
+      return reply({ error: { code: -32001, message: OFF_MESSAGE } });
+    }
+    return reply({ result: await handleRpc(runtime, call.method, call.params ?? {}) });
+  } catch (e) {
+    if (e instanceof RpcError) return reply({ error: { code: e.code, message: e.message } });
+    console.error("[rubrica] conector MCP", e);
+    return reply({ error: { code: -32603, message: "Erro interno do conector do Rubrica. Tente de novo." } });
+  }
+}
+
+/** A action interna que o endpoint `/mcp` chama. */
+export function createRpcAction(opts: RemoteRuntimeOptions = {}) {
+  return internalActionGeneric({
+    args: {
+      userId: v.string(),
+      connectionId: v.string(),
+      scopes: v.array(v.string()),
+      clientId: v.optional(v.string()),
+      method: v.string(),
+      /** Parâmetros da mensagem em JSON (texto: o Convex recusa chaves como `$ref`). */
+      params: v.optional(v.string()),
+    },
+    returns: v.string(),
+    handler: async (_ctx, { params, ...call }) => remoteRpc({ ...call, params: params ? (JSON.parse(params) as Record<string, unknown>) : {} }, opts),
+  });
+}

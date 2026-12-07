@@ -142,6 +142,16 @@ describe("update --dry-run (projeto instalado)", () => {
     expect(plan.files["convex/rubrica.theme.ts"]).toContain('"package": "@rubrica/theme-padrao"');
     expect(plan.ejectedChanged.map((e) => e.tipo)).toEqual(["hero"]);
 
+    // Com o CLI e o MCP nas devDependencies, os dois sobem junto.
+    const pkgPath = join(dir, "package.json");
+    const original = readFileSync(pkgPath, "utf-8");
+    const pkg = JSON.parse(original);
+    pkg.devDependencies = { ...pkg.devDependencies, "create-rubrica": "^2.0.0", "@rubrica/mcp": "^2.0.0" };
+    writeFileSync(pkgPath, JSON.stringify(pkg));
+    const withCli = await computeUpdatePlan(dir, { cwd: dir, runner: shell.runner });
+    expect(withCli.plan.packages.map((p) => p.pkg)).toEqual(["@rubrica/core", "@rubrica/theme-padrao", "@rubrica/mcp", "create-rubrica"]);
+    writeFileSync(pkgPath, original);
+
     await runUpdate(["--dry-run"], { cwd: dir, runner: shell.runner });
     expect(snapshot(dir)).toEqual(before);
     expect(shell.calls.some((c) => c[0] === "pnpm" || c[0] === "npm" && c[1] !== "view")).toBe(false);

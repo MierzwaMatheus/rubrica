@@ -57,7 +57,8 @@ export async function computeUpdatePlan(projectDir: string, deps: UpdateDeps, ta
   const themePkg = themePackage(state.tema);
   const specOf = (name: string) => pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
   // O @rubrica/mcp (servidor local e conector de IA) sobe junto quando o projeto já tem.
-  const names = ["@rubrica/core", themePkg, ...(specOf("@rubrica/mcp") ? ["@rubrica/mcp"] : [])];
+  // O próprio CLI (o `verificar` do projeto roda o instalado) também sobe junto quando o projeto tem.
+  const names = ["@rubrica/core", themePkg, ...["@rubrica/mcp", "create-rubrica"].filter((name) => specOf(name))];
   const packages: PackageBump[] = names.map((name) => {
     const spec = specOf(name) ?? "";
     const from = installedVersion(projectDir, name);

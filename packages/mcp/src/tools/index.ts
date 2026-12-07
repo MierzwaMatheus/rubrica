@@ -11,9 +11,15 @@ import { proposalTools } from "./proposals";
 import { textTools } from "./texts";
 import { DRY_RUN_PROP, type SchemaContext, type ToolDef } from "./types";
 
-/** Todas as ferramentas que o servidor conhece; quais aparecem depende do estado. */
-export function allTools(): ToolDef[] {
-  return [
+/** Ferramentas só do MCP local: no conector online, o login é o OAuth do app. */
+export const LOCAL_ONLY_TOOLS = ["login", "logout"];
+
+/**
+ * Todas as ferramentas que o servidor conhece; quais aparecem depende do estado.
+ * `remote`: conector online, sem as ferramentas de login do terminal.
+ */
+export function allTools(options: { remote?: boolean } = {}): ToolDef[] {
+  const tools = [
     ...authTools,
     ...siteTools,
     ...pagesTools,
@@ -23,6 +29,7 @@ export function allTools(): ToolDef[] {
     ...textTools,
     ...mediaTools,
   ];
+  return options.remote ? tools.filter((t) => !LOCAL_ONLY_TOOLS.includes(t.name)) : tools;
 }
 
 const asList = (p: Permission | readonly Permission[] | undefined): readonly Permission[] => (p === undefined ? [] : typeof p === "string" ? [p] : p);

@@ -9,7 +9,7 @@ agente (Claude Code, Codex)  ──stdio──▶  rubrica mcp  ──HTTPS─�
                                           └─ token em ~/.config/rubrica/    (papel do usuário logado)
 ```
 
-- O servidor roda na **sua máquina**, inicia junto com o agente e fecha com ele. Não existe servidor hospedado.
+- O servidor roda na **sua máquina**, inicia junto com o agente e fecha com ele. Para usar o Claude no site ou no celular, o ChatGPT e outros apps sem instalar nada, use o [conector online](./conectar-ia.md) (plugin Conector de IA).
 - As ferramentas saem dos mesmos campos e regras que valem no painel e no backend.
 - Valem as **permissões do papel** do usuário logado. Uma conta `blog-editor` só consegue mexer em posts e mídia, mesmo que o agente peça outra coisa.
 - Toda ferramenta que grava começa em **prévia** (`dryRun` ligado por padrão): o agente mostra o antes e o depois, e só com o seu "ok" repete a chamada para gravar.

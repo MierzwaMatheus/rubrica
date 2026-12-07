@@ -9,7 +9,7 @@ agent (Claude Code, Codex)  ──stdio──▶  rubrica mcp  ──HTTPS──
                                          └─ token in ~/.config/rubrica/    (logged-in user's role)
 ```
 
-- The server runs on **your machine**, starts with the agent and closes with it. There is no hosted server.
+- The server runs on **your machine**, starts with the agent and closes with it. To use Claude on the web or on your phone, ChatGPT and other apps without installing anything, use the [online connector](./conectar-ia.en.md) (AI connector plugin).
 - The tools come from the same fields and rules that apply in the panel and the backend.
 - The **permissions of the role** of the logged-in user apply. A `blog-editor` account can only touch posts and media, even if the agent asks for something else.
 - Every tool that writes starts as a **preview** (`dryRun` on by default): the agent shows the before and after, and only with your "ok" repeats the call to write.

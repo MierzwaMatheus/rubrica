@@ -57,6 +57,7 @@ npx convex env set NAME value --prod     # in the production database
 | `OPENROUTER_API_KEY` | OpenRouter key, for AI translation and the AI résumé per job |
 | `OPENROUTER_MODELS` | Optional. The translation models, in order of preference |
 | `OPENROUTER_RESUME_MODELS` | Optional. The three models for the résumé per job |
+| `MCP_CONSENT_URL` | Optional. Address of the page where a person authorizes an AI app (AI connector plugin). Defaults to `SITE_URL` + `/admin/conectar`; change it only to test on your computer (`http://localhost:4321/admin/conectar`, in the development database) |
 
 ### Payments (Asaas)
 

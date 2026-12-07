@@ -23,6 +23,14 @@ describe("token do usuário da conexão", () => {
     expect(claims.exp - claims.iat).toBe(300);
     expect(claims.iat).toBe(now / 1000);
   });
+
+  it("aceita a chave gravada com espaços no lugar das quebras (formato do Convex Auth)", () => {
+    const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const spaced = privateKey.export({ type: "pkcs8", format: "pem" }).toString().trimEnd().replace(/\n/g, " ");
+    const token = mintUserToken({ userId: "u1", connectionId: "c9", privateKey: spaced, issuer: "https://x.convex.site" });
+    const [header, payload, signature] = token.split(".");
+    expect(createVerify("RSA-SHA256").update(`${header}.${payload}`).verify(publicKey, Buffer.from(signature!, "base64url"))).toBe(true);
+  });
 });
 
 async function connector(t: T, role: Role | null, scopes: string[] = [READ_SCOPE, WRITE_SCOPE]) {

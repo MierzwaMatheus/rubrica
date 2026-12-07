@@ -37,6 +37,17 @@ const base64url = (value: string | Buffer) => Buffer.from(value).toString("base6
  * painel emite (`sub = <userId>|<sessão>`, emissor = o `.convex.site`, público
  * "convex"), com `via: "mcp"` para a auditoria saber que veio do conector.
  */
+/**
+ * O Convex Auth grava o `JWT_PRIVATE_KEY` com espaços no lugar das quebras de linha
+ * (o `jose` dele aceita; o `node:crypto` não). Remonta o PEM com o corpo em linhas.
+ */
+export function normalizePem(key: string): string {
+  const match = key.trim().match(/^(-----BEGIN [A-Z ]+-----)\s*([\s\S]+?)\s*(-----END [A-Z ]+-----)$/);
+  if (!match) return key;
+  const body = (match[2] ?? "").replace(/\s+/g, "").match(/.{1,64}/g)?.join("\n") ?? "";
+  return `${match[1]}\n${body}\n${match[3]}\n`;
+}
+
 export function mintUserToken(opts: { userId: string; connectionId: string; privateKey: string; issuer: string; now?: number; ttlSeconds?: number }): string {
   const iat = Math.floor((opts.now ?? Date.now()) / 1000);
   const header = { alg: "RS256", typ: "JWT" };
@@ -49,7 +60,7 @@ export function mintUserToken(opts: { userId: string; connectionId: string; priv
     via: "mcp",
   };
   const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
-  const signature = createSign("RSA-SHA256").update(unsigned).end().sign(createPrivateKey(opts.privateKey));
+  const signature = createSign("RSA-SHA256").update(unsigned).end().sign(createPrivateKey(normalizePem(opts.privateKey)));
   return `${unsigned}.${base64url(signature)}`;
 }
 

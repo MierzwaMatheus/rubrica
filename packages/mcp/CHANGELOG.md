@@ -1,5 +1,11 @@
 # @rubrica/mcp
 
+## 2.2.2
+
+### Patch Changes
+
+- 1009f4d: Conector de IA: aceita o `JWT_PRIVATE_KEY` no formato em que o Convex Auth o grava (espaços no lugar das quebras de linha). Antes, nesses sites, toda chamada do conector falhava.
+
 ## 2.2.1
 
 ### Patch Changes

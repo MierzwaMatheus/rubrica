@@ -2,6 +2,24 @@
 
 What changed in each version of Rubrica (core, themes and the `create-rubrica` CLI). Details for each one are in the [release notes](https://github.com/MierzwaMatheus/rubrica/releases). To update a v2 project, see [Updating Rubrica](./docs/guia/atualizar.md); to leave v1, [Migrating from v1](./docs/guia/migrar.md).
 
+## 2.4.0 — 2026-12-07
+
+Online AI connector: the site gets an address that Claude (on the web, desktop and phone), ChatGPT and other AI apps accept as a connector, with the panel login. It is the same set of tools as the local MCP, which stays the same. Everything is optional: the plugin starts off.
+
+### New
+- **AI connector plugin (`ai-connector`):** the site answers at `<deployment>.convex.site/mcp`, with OAuth. Any panel role connects with their own account, and the app only does what the role allows. Every write starts as a preview.
+- **Panel:** an authorization page (`/admin/conectar`), which does not open inside another site, and the **AI connector** screen, with the address, the connected apps (disconnecting cuts access right away) and steps for Claude, ChatGPT, Claude Code, VS Code and Cursor.
+- **Permissions:** `rubrica:read` (view) and `rubrica:write` (edit). Suspending, removing or resetting someone's password drops their apps, and Activity marks what came from the connector.
+- **MCP:** new entries `@rubrica/mcp/convex` and `@rubrica/mcp/convex/node`; in the connector, `media_upload` accepts `url` and `base64`.
+- **`create-rubrica`:** `create`, `update` and `migrar` generate the connector backend (`convex/convex.config.ts`, routes in `http.ts`, `rubrica/mcp.ts`, `rubrica/mcpNode.ts` and `rubrica.theme.ts`). `update` installs `@convex-dev/mcp` and also bumps `@rubrica/mcp` and `create-rubrica` itself.
+
+### Fixes
+- `@rubrica/mcp` uses the project's `convex` instead of bringing its own copy (`convex/` stopped compiling with a different version).
+
+### Upgrading
+- Run `update`, publish the backend (`npx convex dev --once`; in production, with the site owner's ok) and turn on **AI connector** in **Plugins**. Guide: [Connect AI apps](./docs/guia/conectar-ia.en.md).
+- A `convex/convex.config.ts` written by the project is not overwritten: `update` tells you what to add.
+
 ## 2.3.0 — 2026-11-20
 
 The case body is now made of blocks, with brand and media blocks and the option to dress a case in the client's look. Everything is optional: a case in the old format keeps showing up. Theme contract 1.4.

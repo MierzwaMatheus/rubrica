@@ -2,6 +2,24 @@
 
 O que mudou em cada versão do Rubrica (núcleo, temas e CLI `create-rubrica`). Detalhes de cada uma nas [notas da release](https://github.com/MierzwaMatheus/rubrica/releases). Para atualizar um projeto v2, veja [Atualizar o Rubrica](./docs/guia/atualizar.md); para sair da v1, [Migrar da v1](./docs/guia/migrar.md).
 
+## 2.4.0 — 2026-12-07
+
+Conector de IA online: o site ganha um endereço que o Claude (no site, no computador e no celular), o ChatGPT e outros apps de IA aceitam como conector, com o login do painel. São as mesmas ferramentas do MCP local, que continua igual. Tudo é opcional: o plugin vem desligado.
+
+### Novidades
+- **Plugin Conector de IA (`ai-connector`):** o site responde em `<deployment>.convex.site/mcp`, com OAuth. Qualquer papel do painel conecta com a própria conta, e o app só faz o que o papel permite. Toda gravação começa como prévia.
+- **Painel:** página de autorização (`/admin/conectar`), que não abre dentro de outro site, e tela **Conector de IA**, com o endereço, os apps conectados (desconectar corta o acesso na hora) e o passo a passo do Claude, do ChatGPT, do Claude Code, do VS Code e do Cursor.
+- **Permissões:** `rubrica:read` (ver) e `rubrica:write` (editar). Suspender, remover ou reiniciar a senha de alguém derruba os apps dela, e a Atividade marca o que veio do conector.
+- **MCP:** novas entradas `@rubrica/mcp/convex` e `@rubrica/mcp/convex/node`; no conector, `media_upload` aceita `url` e `base64`.
+- **`create-rubrica`:** o `create`, o `update` e o `migrar` geram o backend do conector (`convex/convex.config.ts`, rotas no `http.ts`, `rubrica/mcp.ts`, `rubrica/mcpNode.ts` e `rubrica.theme.ts`). O `update` instala o `@convex-dev/mcp` e sobe também o `@rubrica/mcp` e o próprio `create-rubrica`.
+
+### Correções
+- O `@rubrica/mcp` usa o `convex` do projeto, em vez de trazer uma cópia própria (o `convex/` deixava de compilar com outra versão).
+
+### Para quem atualiza
+- Rode o `update`, publique o backend (`npx convex dev --once`; na produção, com o "ok" de quem cuida do site) e ligue **Conector de IA** em **Plugins**. Guia: [Conectar apps de IA](./docs/guia/conectar-ia.md).
+- Um `convex/convex.config.ts` escrito pelo projeto não é sobrescrito: o `update` avisa o que acrescentar.
+
 ## 2.3.0 — 2026-11-20
 
 O corpo do case passa a ser feito de blocos, com blocos de marca e mídia e a opção de vestir o case com a cara do cliente. Tudo é opcional: um case no formato antigo continua aparecendo. Contrato de tema 1.4.

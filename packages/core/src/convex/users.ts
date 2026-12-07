@@ -2,6 +2,7 @@
  * Usuários e papéis (port de `convex/users.ts` da v1, com o papel `comercial`).
  */
 import { v } from "convex/values";
+import { componentsGeneric } from "convex/server";
 import { createAccount, getAuthUserId, modifyAccountCredentials } from "@convex-dev/auth/server";
 import { actionUserId, activeRole, getRoleDoc, MUST_CHANGE_PASSWORD, normalizeEmail, requireRole } from "./auth";
 import { logAudit, logUserAction } from "./audit";
@@ -45,8 +46,27 @@ async function countRoots(ctx: MutationCtx): Promise<number> {
   return roots.filter((r) => r.suspendedAt === undefined).length;
 }
 
-/** Derruba todas as sessões do usuário (quem estava logado sai na próxima chamada). */
+/**
+ * Desconecta os apps de IA do usuário (conector online, componente `mcp`). Projeto sem
+ * o componente (antes do update que o instala): nada a fazer.
+ */
+async function revokeConnectorGrants(ctx: MutationCtx, userId: Id<"users">): Promise<number> {
+  type Ref = Parameters<MutationCtx["runMutation"]>[0];
+  const grants = (componentsGeneric() as unknown as { mcp?: { grants?: { list: Ref; revoke: Ref } } }).mcp?.grants;
+  if (!grants) return 0;
+  let list: { _id: string }[];
+  try {
+    list = (await ctx.runQuery(grants.list as never, { userId } as never)) as { _id: string }[];
+  } catch {
+    return 0;
+  }
+  for (const grant of list) await ctx.runMutation(grants.revoke as never, { userId, grantId: grant._id } as never);
+  return list.length;
+}
+
+/** Derruba todas as sessões do usuário (quem estava logado sai na próxima chamada) e os apps de IA conectados. */
 async function revokeSessions(ctx: MutationCtx, userId: Id<"users">): Promise<number> {
+  await revokeConnectorGrants(ctx, userId);
   const sessions = await ctx.db
     .query("authSessions")
     .withIndex("userId", (q) => q.eq("userId", userId))

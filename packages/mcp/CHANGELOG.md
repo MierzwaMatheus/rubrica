@@ -1,5 +1,11 @@
 # @rubrica/mcp
 
+## 2.2.3
+
+### Patch Changes
+
+- 9aa75bb: As ferramentas de bloco e as de página aceitam o slug do case e o id da página também na produção. Lá o Convex esconde a mensagem do erro de validação, e o MCP não percebia que tinha recebido um slug: a chamada falhava com "Server Error".
+
 ## 2.2.2
 
 ### Patch Changes

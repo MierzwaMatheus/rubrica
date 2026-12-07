@@ -2,6 +2,18 @@
 
 What changed in each version of Rubrica (core, themes and the `create-rubrica` CLI). Details for each one are in the [release notes](https://github.com/MierzwaMatheus/rubrica/releases). To update a v2 project, see [Updating Rubrica](./docs/guia/atualizar.md); to leave v1, [Migrating from v1](./docs/guia/migrar.md).
 
+## 2.4.2 — 2026-12-07
+
+### Fixes
+- **MCP:** block tools accept the case slug (and page tools, the id) in production too, where the call failed with "Server Error". Package: `@rubrica/mcp` 2.2.3.
+
+## 2.4.1 — 2026-12-07
+
+### Fixes
+- **AI connector:** accepts `JWT_PRIVATE_KEY` in the format Convex Auth stores it (spaces instead of line breaks). On those sites, every connector call failed. Package: `@rubrica/mcp` 2.2.2.
+
+To get both: `npx create-rubrica@latest update`.
+
 ## 2.4.0 — 2026-12-07
 
 Online AI connector: the site gets an address that Claude (on the web, desktop and phone), ChatGPT and other AI apps accept as a connector, with the panel login. It is the same set of tools as the local MCP, which stays the same. Everything is optional: the plugin starts off.

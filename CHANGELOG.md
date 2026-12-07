@@ -2,6 +2,18 @@
 
 O que mudou em cada versão do Rubrica (núcleo, temas e CLI `create-rubrica`). Detalhes de cada uma nas [notas da release](https://github.com/MierzwaMatheus/rubrica/releases). Para atualizar um projeto v2, veja [Atualizar o Rubrica](./docs/guia/atualizar.md); para sair da v1, [Migrar da v1](./docs/guia/migrar.md).
 
+## 2.4.2 — 2026-12-07
+
+### Correções
+- **MCP:** as ferramentas de bloco aceitam o slug do case (e as de página, o id) também na produção, onde a chamada falhava com "Server Error". Pacote: `@rubrica/mcp` 2.2.3.
+
+## 2.4.1 — 2026-12-07
+
+### Correções
+- **Conector de IA:** aceita o `JWT_PRIVATE_KEY` no formato em que o Convex Auth o grava (espaços no lugar das quebras de linha). Nesses sites, toda chamada do conector falhava. Pacote: `@rubrica/mcp` 2.2.2.
+
+Para receber as duas: `npx create-rubrica@latest update`.
+
 ## 2.4.0 — 2026-12-07
 
 Conector de IA online: o site ganha um endereço que o Claude (no site, no computador e no celular), o ChatGPT e outros apps de IA aceitam como conector, com o login do painel. São as mesmas ferramentas do MCP local, que continua igual. Tudo é opcional: o plugin vem desligado.

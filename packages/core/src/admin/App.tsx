@@ -1,5 +1,5 @@
 /** Painel: login, sessão e a tela pedida, com o menu do papel e dos plugins. */
-import { Component, Suspense, type ReactNode } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { api } from "./data/api";
 import { useAuth, useQuery } from "./data/backend";
 import { errorMessage } from "./editor/model";
@@ -9,6 +9,10 @@ import { PanelProvider } from "./panel";
 import { Layout } from "./Layout";
 import { ChangePasswordScreen, FirstAccessScreen, LoginScreen, NoRoleScreen } from "./screens/auth";
 import { ScreenOutlet } from "./screens";
+
+/** Autorização de app de IA: sem o layout do painel (é a página que o app abre). */
+const CONSENT_PATH = "/admin/conectar";
+const Consent = lazy(() => import("./screens/Consent"));
 import { Alert, Spinner } from "./ui/form";
 import { Button } from "./ui/button";
 
@@ -60,6 +64,15 @@ function Gate() {
   if (me === null || !me.role) return <NoRoleScreen suspended={!!me?.suspended} />;
   if (me.mustChangePassword) return <ChangePasswordScreen forced />;
   const user = { ...me, role: me.role };
+  if (path === CONSENT_PATH) {
+    return (
+      <PanelProvider me={user} fallback={<Loading />}>
+        <Suspense fallback={<Loading />}>
+          <Consent />
+        </Suspense>
+      </PanelProvider>
+    );
+  }
   return (
     <PanelProvider me={user} fallback={<Loading />}>
       <Layout>

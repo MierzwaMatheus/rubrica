@@ -1,6 +1,6 @@
 # MCP local do Rubrica
 
-O Rubrica traz um servidor [MCP](https://modelcontextprotocol.io) **local** (RFC v2, decisão 10): o agente (Claude Code, Codex…) o inicia na sua máquina com `npx rubrica mcp`, ele fala com o Convex **daquele projeto** com o login de um usuário do painel e fecha junto com o agente. Não há servidor hospedado.
+O Rubrica traz um servidor [MCP](https://modelcontextprotocol.io) **local** (RFC v2, decisão 10): o agente (Claude Code, Codex…) o inicia na sua máquina com `npx rubrica mcp`, ele fala com o Convex **daquele projeto** com o login de um usuário do painel e fecha junto com o agente. Para apps sem terminal (Claude no site e no celular, ChatGPT), o mesmo conjunto de ferramentas roda também **dentro do Convex** do site: veja [Conector online](#conector-online).
 
 O código está em `packages/mcp` (`@rubrica/mcp`, binário `rubrica-mcp`; o CLI o expõe como `rubrica mcp`). Ele substitui o script Python da skill `rubrica` da v1. As skills de escrita (`rubrica-voz`, `rubrica-case`, `rubrica-blog`…) ficam só com o "como escrever" e gravam por aqui.
 
@@ -259,6 +259,36 @@ Quando um módulo do backend (contatos, publicação) ainda não existe, o MCP d
 - Em produção, leia sempre a prévia: as gravações valem na hora no Convex.
 - `media_upload` lê um arquivo local do caminho que o agente informar (só imagens, conferidas pelo conteúdo). Se isso for um problema, restrinja o acesso ao sistema de arquivos do agente.
 - O MCP não usa `convex dev|deploy|run|import`: só as funções públicas do projeto, com o papel do usuário.
+
+## Conector online
+
+Com o plugin `ai-connector` (desligado por padrão), cada site responde em `https://<deployment>.convex.site/mcp`, com OAuth 2.1 (PKCE e registro dinâmico de cliente). Guia para quem usa: [Conectar apps de IA](../guia/conectar-ia.md).
+
+**Peças**
+
+| Parte | Onde | O que faz |
+|---|---|---|
+| Componente `@convex-dev/mcp` (versão fixa) | `convex/convex.config.ts` (`app.use(mcp)`) | OAuth, clientes, conexões e revogação. Só a API pública: `authenticate`, `registerRoutes`, `api` |
+| Rotas | `convex/http.ts` → `registerMcpRoutes(http)` (`@rubrica/mcp/convex`) | As do componente (`/.well-known/*`, `/oauth/*`) e o nosso `/mcp` (POST, GET 405, DELETE, OPTIONS) |
+| Endpoint `/mcp` | `@rubrica/mcp/convex` | JSON-RPC: protocolos 2025-03-26 a 2025-11-25 (`initialize`, lote só no 2025-03-26) e 2026-07-28 (`_meta`, cabeçalhos `MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name`, `server/discover`). Recusa pedido com `Origin` (só apps, nunca navegador) |
+| Action Node | `convex/rubrica/mcpNode.ts` → `createRpcAction({ theme })` | Monta o mesmo `Runtime` do MCP local e responde `tools/*`, `resources/*`, `prompts/*`. Node porque o Ajv gera código (`new Function`), que o runtime padrão bloqueia |
+| Autorização | `convex/rubrica/mcp.ts` → `rubricaMcpApi()`; tela `/admin/conectar` | `getAuthRequest`, `authorize` (exige o plugin), `listConnections`, `revokeConnection` |
+| Tema | `convex/rubrica.theme.ts` | Variações, blocos desenhados e receitas do tema instalado. O CLI gera no `create`, no `update` e ao trocar de tema; o `verificar` confere |
+
+**Identidade e permissões**
+
+- A action assina um JWT RS256 de 5 minutos com o `JWT_PRIVATE_KEY` do Convex Auth (`sub = <userId>|mcp-<conexão>`, `iss = CONVEX_SITE_URL`, `aud = "convex"`, `via = "mcp"`) e chama as funções públicas do próprio deployment pela API HTTP. Papel, plugins, suspensão e troca de senha obrigatória valem como no painel. O token nunca sai do Convex.
+- `rubrica:read` mostra só as ferramentas sem gravação; `rubrica:write` libera o resto, ainda limitado pelo papel. Ferramenta de gravação sem o escopo dá erro `scope`.
+- A auditoria grava `metadata.via = "conector"` quando a identidade traz `via = "mcp"`.
+- Suspender, remover ou reiniciar a senha de alguém revoga as conexões dela (`revokeSessions` chama `grants.list/revoke` do componente).
+
+**Diferenças do local**
+
+- Sem `login` e `logout` (o OAuth faz esse papel). O `whoami` mostra a conexão (`via`, `canWrite`) no lugar do projeto.
+- `media_upload` aceita `url` (baixa em até 30 s, até 20 MB) ou `base64`; `path` só existe no local.
+- `instructions` próprias (`REMOTE_INSTRUCTIONS`), sem o login pelo terminal.
+
+**Testar em dev:** `npx convex env set MCP_CONSENT_URL http://localhost:4321/admin/conectar` no banco de desenvolvimento e `pnpm dev`. Testes em `packages/mcp/test/connector.test.ts`.
 
 ## Desenvolvimento
 

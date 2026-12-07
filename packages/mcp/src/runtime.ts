@@ -8,7 +8,7 @@ import { validateAgainst } from "./schema/validate";
 import { loadState, EMPTY_STATE, type SiteState } from "./state";
 import { loadProjectTheme, type ThemeInfo } from "./theme";
 import { allTools, isVisible, toolSchema } from "./tools";
-import { ToolInputError, type RuntimeApi, type ToolDef } from "./tools/types";
+import { ToolInputError, type RemoteConnection, type RuntimeApi, type ToolDef } from "./tools/types";
 
 export interface RuntimeOptions {
   /** Padrão de `dryRun` nas ferramentas que gravam. Padrão: true. */
@@ -17,7 +17,19 @@ export interface RuntimeOptions {
   allowPasswordArg: boolean;
   /** Quanto tempo o estado vale antes de ser relido (ms). */
   stateTtlMs: number;
+  /** Conector online: a conexão OAuth do app. Ausente no MCP local. */
+  remote?: RemoteConnection;
 }
+
+/** A sessão que o runtime usa: a do terminal (`AuthManager`) ou a fixa do conector online. */
+export interface SessionPort {
+  session(): unknown;
+  signIn(email: string, password: string): Promise<{ email: string }>;
+  signOut(): Promise<boolean>;
+}
+
+const LOCAL_LOGIN_HINT = "Peça à pessoa para rodar `npx rubrica mcp login` no terminal dela.";
+const REMOTE_LOGIN_HINT = "A conexão deste app com o site caiu ou foi cortada. Peça à pessoa para reconectar o conector do Rubrica no app.";
 
 export function optionsFromEnv(env: Record<string, string | undefined> = process.env): RuntimeOptions {
   return {
@@ -40,18 +52,29 @@ const text = (value: unknown, isError = false): ToolResult => ({
 export class Runtime implements RuntimeApi {
   private state: SiteState = EMPTY_STATE;
   private loading: Promise<SiteState> | null = null;
-  private readonly tools = allTools();
+  private readonly tools: ToolDef[];
   private theme: Promise<ThemeInfo> | null = null;
   onToolsChanged: () => void = () => {};
 
   constructor(
     readonly project: ProjectConfig,
-    private readonly auth: AuthManager,
+    private readonly auth: SessionPort,
     private readonly client: RubricaClient,
     readonly options: RuntimeOptions,
     /** Lê o tema instalado (variações e receitas). Padrão: o do projeto, pelo esbuild dele. */
     private readonly themeLoader: () => Promise<ThemeInfo> = () => loadProjectTheme(project.root),
-  ) {}
+  ) {
+    this.tools = allTools({ remote: !!options.remote });
+  }
+
+  /** Conector online: a conexão do app. */
+  get remote(): RemoteConnection | undefined {
+    return this.options.remote;
+  }
+
+  private get loginHint(): string {
+    return this.remote ? REMOTE_LOGIN_HINT : LOCAL_LOGIN_HINT;
+  }
 
   static create(project: ProjectConfig, options: RuntimeOptions, deps: { auth: AuthManager; client?: RubricaClient; loadTheme?: () => Promise<ThemeInfo> }): Runtime {
     return new Runtime(project, deps.auth, deps.client ?? new ConvexClient(deps.auth), options, deps.loadTheme);
@@ -104,7 +127,12 @@ export class Runtime implements RuntimeApi {
   }
 
   private visibleTools(state: SiteState): ToolDef[] {
-    return this.tools.filter((t) => isVisible(t, state));
+    return this.tools.filter((t) => isVisible(t, state) && this.scopeAllows(t));
+  }
+
+  /** Conexão só de leitura (sem o escopo de gravação) não vê as ferramentas que gravam. */
+  private scopeAllows(tool: ToolDef): boolean {
+    return !tool.write || !this.remote || this.remote.canWrite;
   }
 
   toolNames(): string[] {
@@ -117,7 +145,7 @@ export class Runtime implements RuntimeApi {
       name: t.name,
       title: t.title,
       description: t.description,
-      inputSchema: { $schema: "http://json-schema.org/draft-07/schema#", ...toolSchema(t, { state, typed: true }, this.options.defaultDryRun) } as unknown as { type: "object" } & Record<string, unknown>,
+      inputSchema: { $schema: "http://json-schema.org/draft-07/schema#", ...toolSchema(t, { state, typed: true, remote: !!this.remote }, this.options.defaultDryRun) } as unknown as { type: "object" } & Record<string, unknown>,
       annotations: {
         title: t.title,
         readOnlyHint: !t.write,
@@ -133,13 +161,16 @@ export class Runtime implements RuntimeApi {
     if (!tool) return text({ error: `Ferramenta desconhecida: ${name}` }, true);
     try {
       const state = await this.ensureState();
+      if (!this.scopeAllows(tool)) {
+        throw new RubricaError(`A ferramenta ${name} grava, e este app foi conectado só para leitura. Para gravar, a pessoa precisa reconectar o app autorizando a gravação.`, "scope");
+      }
       if (!isVisible(tool, state)) {
-        if (!state.me) throw new RubricaError(`Sem login. ${state.problem ?? "Peça à pessoa para rodar `npx rubrica mcp login` no terminal dela."}`, "auth");
+        if (!state.me) throw new RubricaError(`Sem login. ${state.problem ?? this.loginHint}`, "auth");
         throw new RubricaError(`A ferramenta ${name} não está disponível: o papel ${state.me.role ?? "(nenhum)"}, os plugins ligados ou o backend deste projeto não a oferecem.`, "forbidden");
       }
       const { dryRun: rawDryRun, ...args } = rawArgs;
       if (rawDryRun !== undefined && typeof rawDryRun !== "boolean") throw new ToolInputError("dryRun deve ser true ou false.");
-      const problems = validateAgainst(toolSchema(tool, { state, typed: false }, this.options.defaultDryRun), tool.write ? { ...args, ...(rawDryRun === undefined ? {} : { dryRun: rawDryRun }) } : args);
+      const problems = validateAgainst(toolSchema(tool, { state, typed: false, remote: !!this.remote }, this.options.defaultDryRun), tool.write ? { ...args, ...(rawDryRun === undefined ? {} : { dryRun: rawDryRun }) } : args);
       if (problems.length) {
         throw new ToolInputError(`Argumentos inválidos: ${problems.slice(0, 5).map((p) => `${p.path || "(raiz)"}: ${p.message}`).join("; ")}`, problems);
       }
@@ -156,10 +187,12 @@ export class Runtime implements RuntimeApi {
     if (e instanceof RubricaError) {
       const hint =
         e.kind === "auth"
-          ? "Peça à pessoa para rodar `npx rubrica mcp login` no terminal dela."
+          ? this.loginHint
           : e.kind === "forbidden"
             ? "O papel desta conta não permite a ação. Não tente contornar; avise a pessoa."
-            : undefined;
+            : e.kind === "scope"
+              ? "Avise a pessoa: para gravar, ela desconecta e conecta o app de novo, autorizando a gravação."
+              : undefined;
       return { error: redact(e.message), kind: e.kind, ...(hint ? { hint } : {}) };
     }
     if (e instanceof ConfigError) return { error: e.message };

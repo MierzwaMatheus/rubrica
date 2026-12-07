@@ -1,3 +1,5 @@
+import { THEME_FILE, themeSource } from "../src/project/convex";
+import { loadThemeData } from "../src/project/introspect";
 import { describe, expect, it } from "vitest";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -135,7 +137,9 @@ describe("update --dry-run (projeto instalado)", () => {
       { pkg: "@rubrica/core", from: workspaceVersion("packages/core"), to: "2.1.0" },
       { pkg: "@rubrica/theme-padrao", from: workspaceVersion("packages/themes/padrao"), to: "2.1.0" },
     ]);
-    expect(plan.convex.write).toEqual(["convex/rubrica/posts.ts"]);
+    // O tema do conector de IA sai do tema instalado (o gerado no create é o do núcleo).
+    expect([...plan.convex.write].sort()).toEqual(["convex/rubrica.theme.ts", "convex/rubrica/posts.ts"]);
+    expect(plan.files["convex/rubrica.theme.ts"]).toContain('"package": "@rubrica/theme-padrao"');
     expect(plan.ejectedChanged.map((e) => e.tipo)).toEqual(["hero"]);
 
     await runUpdate(["--dry-run"], { cwd: dir, runner: shell.runner });
@@ -145,6 +149,9 @@ describe("update --dry-run (projeto instalado)", () => {
 
   it("verificar aponta o convex/ fora do núcleo e passa quando em dia", async () => {
     const dir = installedProject();
+    // O create grava o tema do núcleo; depois de instalar, o do tema instalado.
+    expect((await verifyProject(dir)).problems.join(" ")).toMatch(/convex\/rubrica\.theme\.ts/);
+    writeFileSync(join(dir, THEME_FILE), themeSource(await loadThemeData(dir, "@rubrica/theme-padrao")));
     expect((await verifyProject(dir)).problems).toEqual([]);
     writeFileSync(join(dir, "convex/rubrica/posts.ts"), "// Gerado pelo Rubrica (@rubrica/core). Não edite: atualize o pacote.\nantigo\n");
     const { problems } = await verifyProject(dir);

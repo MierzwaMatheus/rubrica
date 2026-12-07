@@ -15,11 +15,12 @@ export const authTools: ToolDef[] = [
     access: { login: false },
     input: () => ({ type: "object", properties: {}, additionalProperties: false }),
     async handler(_args, ctx) {
-      const { project, options } = ctx.runtime;
+      const { project, options, remote } = ctx.runtime;
       const s = ctx.state;
       const notes: string[] = [];
       if (project.environment === "producao") notes.push("Este é o Convex de PRODUÇÃO: o que for gravado vale na hora para o conteúdo; o site estático só muda no próximo rebuild.");
       else if (project.environment === "desenvolvimento" || project.environment === "local") notes.push("Convex de desenvolvimento/local: o site no ar não muda.");
+      if (remote && !remote.canWrite) notes.push("Este app foi conectado só para leitura: as ferramentas que gravam não aparecem. Para gravar, a pessoa reconecta o app autorizando a gravação.");
       if (!ctx.runtime.hasSession()) notes.push(`Sem login. ${TERMINAL_LOGIN(project.name)}`);
       if (s.problem) notes.push(s.problem);
       if (s.theme.problem) notes.push(s.theme.problem);
@@ -29,7 +30,9 @@ export const authTools: ToolDef[] = [
       return {
         loggedIn: !!s.me,
         ...(s.me ? { user: { email: s.me.email, name: s.me.name, role: s.me.role, roleLabel: s.me.role ? ROLE_LABELS[s.me.role] : null } } : {}),
-        project: { name: project.name, root: project.root },
+        ...(remote
+          ? { connection: { via: "conector online", app: remote.clientName ?? null, canWrite: remote.canWrite } }
+          : { project: { name: project.name, root: project.root } }),
         convex: { host: new URL(project.convexUrl).hostname, environment: project.environment, source: project.source },
         ...(s.settings
           ? {

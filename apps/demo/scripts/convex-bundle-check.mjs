@@ -7,6 +7,9 @@
  * splitting), grava numa pasta temporária, importa cada módulo e lista as funções
  * registradas. Falha se algum módulo não empacotar ou se uma função esperada faltar.
  *
+ * Arquivos com `"use node"` (a action do conector de IA) vão para o runtime Node, como
+ * no Convex: são empacotados à parte, com `platform: "node"`.
+ *
  * Uso (em apps/demo): node scripts/convex-bundle-check.mjs
  */
 import { createRequire } from "node:module";
@@ -48,10 +51,27 @@ const asyncHooksShim = {
 };
 
 const outdir = mkdtempSync(join(tmpdir(), "rubrica-convex-bundle-"));
-const entries = [...entryPoints(convexDir), join(convexDir, "schema.ts"), join(convexDir, "auth.config.ts")];
+const isNode = (path) => /^\s*["']use node["'];?/m.test(readFileSync(path, "utf-8").replace(/^\/\/.*\n/gm, ""));
+const all = entryPoints(convexDir);
+const nodeEntries = all.filter(isNode);
+const entries = [...all, join(convexDir, "schema.ts"), join(convexDir, "auth.config.ts")];
 try {
+  if (nodeEntries.length) {
+    await esbuild.build({
+      entryPoints: nodeEntries,
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node22",
+      outdir,
+      outbase: convexDir,
+      outExtension: { ".js": ".mjs" },
+      banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
+      logLevel: "warning",
+    });
+  }
   const result = await esbuild.build({
-    entryPoints: entries,
+    entryPoints: entries.filter((e) => !nodeEntries.includes(e)),
     bundle: true,
     platform: "browser",
     format: "esm",

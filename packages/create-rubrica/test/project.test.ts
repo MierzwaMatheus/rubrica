@@ -71,7 +71,7 @@ describe("hospedagem neutra (decisão 21)", () => {
     const json = JSON.parse(vercelJson(config));
     expect(json.buildCommand).toContain("convex deploy");
     expect(json.redirects).toEqual([{ source: "/antigo", destination: "/novo", permanent: true }]);
-    expect(json.headers.map((h: { source: string }) => h.source)).toEqual(["/((?!admin).*)", "/admin(.*)", "/_astro/(.*)"]);
+    expect(json.headers.map((h: { source: string }) => h.source)).toEqual(["/((?!admin).*)", "/admin(.*)", "/admin/conectar(.*)", "/_astro/(.*)"]);
   });
 
   it("_headers e _redirects com a mesma configuração", () => {
@@ -111,7 +111,7 @@ describe("cabeçalhos do painel", () => {
   it("na Vercel, o painel recebe 'self'/SAMEORIGIN e a regra do site não o alcança", () => {
     const json = JSON.parse(vercelJson(defaultHosting()));
     const rules = json.headers as { source: string; headers: { key: string; value: string }[] }[];
-    expect(rules.map((r) => r.source)).toEqual(["/((?!admin).*)", "/admin(.*)", "/_astro/(.*)"]);
+    expect(rules.map((r) => r.source)).toEqual(["/((?!admin).*)", "/admin(.*)", "/admin/conectar(.*)", "/_astro/(.*)"]);
     const [site, admin] = rules.map(adminHeaders);
     expect(site["X-Frame-Options"]).toBe("DENY");
     expect(site["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
@@ -140,7 +140,16 @@ describe("cabeçalhos do painel", () => {
 
   it("o analytics entra na CSP do site e na do painel", () => {
     const files = hostingFiles(defaultHosting({ analyticsOrigin: "https://cloud.umami.is" }));
-    expect(files["public/_headers"].match(/script-src 'self' 'unsafe-inline' https:\/\/cloud.umami.is/g)).toHaveLength(2);
+    expect(files["public/_headers"].match(/script-src 'self' 'unsafe-inline' https:\/\/cloud.umami.is/g)).toHaveLength(3);
+  });
+
+  it("a autorização do conector de IA nunca abre em iframe, nem da mesma origem", () => {
+    const rules = JSON.parse(vercelJson(defaultHosting())).headers as { source: string; headers: { key: string; value: string }[] }[];
+    const consent = adminHeaders(rules.find((r) => r.source === "/admin/conectar(.*)")!);
+    expect(consent["X-Frame-Options"]).toBe("DENY");
+    expect(consent["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
+    expect(consent["Content-Security-Policy"]).not.toContain("frame-ancestors 'self'");
+    expect(headersFile(defaultHosting())).toContain("/admin/conectar*\n  X-Frame-Options: DENY");
   });
 });
 

@@ -42,6 +42,14 @@ Envios que falham tentam de novo depois de 1 min, 5 min, 30 min e 2 h. Depois di
 | `OPENROUTER_API_KEY` | Chave do OpenRouter | — |
 | `OPENROUTER_MODELS` | Lista de modelos em ordem de preferência, separados por vírgula | `google/gemini-2.0-flash-001,google/gemini-2.5-flash-lite,openai/gpt-4o-mini,anthropic/claude-haiku-4.5` |
 
+## Conector de IA (plugin `ai-connector`)
+
+| Variável | Para quê | Padrão |
+|---|---|---|
+| `MCP_CONSENT_URL` | Página de autorização dos apps de IA (o OAuth do `@convex-dev/mcp` manda a pessoa para lá com `?request=<id>`) | `SITE_URL` + `/admin/conectar` |
+
+O conector também usa `JWT_PRIVATE_KEY`, `CONVEX_SITE_URL` e `CONVEX_CLOUD_URL`, que já existem em todo deployment: o token de 5 minutos com que as ferramentas chamam o backend é assinado com a chave do login do painel.
+
 ## Comercial
 
 Propostas, modelos de contrato, pagamentos (Asaas) e currículos com IA (`packages/core/src/convex/commerce/`).

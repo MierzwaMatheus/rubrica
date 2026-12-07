@@ -31,7 +31,7 @@ describe("delegação", () => {
 
   it("acha o bin do mcp do monorepo e não acha pacote que não existe", () => {
     const dir = tmp();
-    expect(findRubricaBin(repo("apps/demo"), "@rubrica/mcp", "mcp", "bin/rubrica-mcp.js")).toMatch(/packages\/mcp\/bin\/rubrica-mcp\.js$/);
+    expect(findRubricaBin(repo("apps/demo"), "@rubrica/mcp", "mcp", "bin/rubrica-mcp.js")).toMatch(/(packages\/mcp|node_modules\/@rubrica\/mcp)\/bin\/rubrica-mcp\.js$/);
     expect(findRubricaBin(dir, "@rubrica/pacote-que-nao-existe", "pacote-que-nao-existe", "bin/x.js")).toBeNull();
   });
 

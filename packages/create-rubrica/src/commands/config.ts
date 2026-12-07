@@ -13,7 +13,9 @@ import { list, parseArgs } from "../utils/args.js";
 import { convexRun, deploymentLabel, isMissingFunction, type ConvexContext } from "../utils/convex.js";
 import { readEnvLocal } from "../utils/env.js";
 import { errorOutput, run as defaultRun, tail, type Runner } from "../utils/exec.js";
-import { projectPackageManager } from "../utils/fs.js";
+import { projectPackageManager, writeFiles } from "../utils/fs.js";
+import { THEME_FILE, themeSource } from "../project/convex.js";
+import { loadThemeData } from "../project/introspect.js";
 import { normalizeEmail, normalizeUrl, validateEmail, validateUrl } from "../utils/normalize.js";
 import { normalizeLocales } from "../locales.js";
 import { pluginOptions, pluginsRecord, unknownPlugins } from "../plugins.js";
@@ -278,6 +280,9 @@ export async function runConfig(argv: string[], deps: { cwd: string; runner?: Ru
       const pm = projectPackageManager(projectDir);
       try {
         runner(pm, ["install"], { cwd: projectDir });
+        // Variações e receitas do tema novo para o conector de IA.
+        writeFiles(projectDir, { [THEME_FILE]: themeSource(await loadThemeData(projectDir, result.themeSwap[1])) });
+        log.info("O backend mudou (tema do conector de IA): publique no Convex de desenvolvimento com npx convex dev --once.");
       } catch (err) {
         log.warn(`O ${pm} install falhou; rode à mão:\n${tail(errorOutput(err))}`);
       }

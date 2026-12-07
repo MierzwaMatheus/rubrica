@@ -17,6 +17,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./convex": "./src/convex/index.ts",
+    "./convex/node": "./src/convex/node.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -35,9 +37,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@convex-dev/mcp": "0.1.0-alpha.7",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.17.1",
-    "convex": "^1.50.0"
+    "convex": "^1.51.1"
   },
   "devDependencies": {
     "@auth/core": "^0.41.3",

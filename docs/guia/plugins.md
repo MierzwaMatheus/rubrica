@@ -35,6 +35,7 @@ Na tabela, "ligado" e "desligado" dizem como o plugin começa em cada tipo de si
 | Analytics (`analytics`) | Põe o script do Umami nas páginas, para contar visitas sem cookies | desligado | desligado |
 | Registro de atividades (`audit-log`) | Histórico do que foi feito no painel, e por quem. Só o `root` vê | ligado | ligado |
 | Biblioteca de mídia (`media-manager`) | Organiza as imagens em pastas, com as informações de cada uma | ligado | ligado |
+| Conector de IA (`ai-connector`) | Conecta o Claude, o ChatGPT e outros apps de IA ao site, pelo endereço do conector, com o login do painel. Cada pessoa conecta com a própria conta e o app só faz o que o papel dela permite. Veja [Conectar apps de IA](./conectar-ia.md) | desligado | desligado |
 
 Os plugins que dependem de um serviço de fora (Asaas, OpenRouter, Umami) só funcionam depois que a chave estiver configurada. Como fazer isso está em [Integrações](./integracoes.md).
 

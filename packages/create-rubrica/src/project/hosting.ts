@@ -125,6 +125,15 @@ export function defaultHosting(options: HostingOptions = {}): HostingConfig {
           "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "admin"),
         },
       },
+      // Autorização do conector de IA: nunca dentro de iframe, nem da mesma origem (clickjacking).
+      // Vem depois da /admin*: quem soma as duas regras fica com a mais restrita.
+      {
+        source: "/admin/conectar*",
+        headers: {
+          "X-Frame-Options": "DENY",
+          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "admin").replace("frame-ancestors 'self'", "frame-ancestors 'none'"),
+        },
+      },
       // Arquivos com hash no nome: nunca mudam.
       { source: "/_astro/*", headers: { "Cache-Control": "public, max-age=31536000, immutable" } },
     ],

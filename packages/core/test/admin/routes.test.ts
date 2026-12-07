@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { adminScreens, buildMenu, screenAccess, staticAdminPaths } from "../../src/admin/routes";
 import { CORE_PLUGINS } from "../../src/plugins/registry";
+import { hasMenuIcon } from "../../src/admin/lib/icons";
 import { enabledPlugins } from "../../src/plugins/contract";
 
 const ctx = (role: Parameters<typeof screenAccess>[1]["role"], kind: "pessoal" | "empresa" = "pessoal", configured: Record<string, boolean> = {}) => ({
@@ -54,6 +55,23 @@ describe("telas e menu do painel", () => {
     expect(screenAccess("/admin/planos", ctx("root", "pessoal")).status).toBe("plugin-off");
     expect(screenAccess("/admin/nada", ctx("root")).status).toBe("not-found");
     expect(screenAccess("/admin", ctx(null)).status).toBe("forbidden");
+  });
+
+  it("conector de IA: tela do plugin para todo papel do painel, autorização fora do menu", () => {
+    const items = (role: Parameters<typeof screenAccess>[1]["role"], configured = {}) => buildMenu(ctx(role, "pessoal", configured)).flatMap((g) => g.items.map((i) => i.label));
+    expect(items("root")).not.toContain("Conector de IA");
+    for (const role of ["root", "admin", "content-editor", "blog-editor", "proposal-editor", "comercial"] as const) {
+      expect(items(role, { "ai-connector": true })).toContain("Conector de IA");
+    }
+    expect(items("root", { "ai-connector": true })).not.toContain("Autorizar app de IA");
+    expect(staticAdminPaths(CORE_PLUGINS)).toEqual(expect.arrayContaining(["conectar", "conector-ia"]));
+    expect(screenAccess("/admin/conectar", ctx("blog-editor")).status).toBe("ok");
+    expect(screenAccess("/admin/conector-ia", ctx("blog-editor")).status).toBe("plugin-off");
+  });
+
+  it("toda tela tem ícone no menu (nada de círculo genérico)", () => {
+    const missing = adminScreens(CORE_PLUGINS).filter((s) => !hasMenuIcon(s.icon)).map((s) => `${s.path} (${s.icon})`);
+    expect(missing).toEqual([]);
   });
 
   it("agrupa: coleções em Conteúdo, vendas em Comercial", () => {

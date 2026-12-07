@@ -27,21 +27,30 @@ export async function logAudit(ctx: MutationCtx, event: AuditEvent): Promise<voi
   await ctx.db.insert("auditLog", { ...event, metadata: event.metadata ?? undefined, createdAt: now, expiresAt: now + TWO_YEARS_MS });
 }
 
+/**
+ * Por onde a ação veio. O conector de IA (MCP online) chama o backend com um token do
+ * usuário marcado com `via: "mcp"`: a ação continua sendo dele, com essa marca.
+ */
+async function viaOf(ctx: MutationCtx): Promise<{ via?: "conector" }> {
+  const identity = (await ctx.auth.getUserIdentity()) as Record<string, unknown> | null;
+  return identity?.via === "mcp" ? { via: "conector" } : {};
+}
+
 /** Atalho para ações de um usuário do painel. */
-export function logUserAction(
+export async function logUserAction(
   ctx: MutationCtx,
   actorId: string,
   eventType: string,
   target: { type: string; id?: string; label?: string },
   metadata?: Record<string, unknown>,
 ): Promise<void> {
-  return logAudit(ctx, {
+  await logAudit(ctx, {
     eventType,
     actorType: "user",
     actorId,
     targetType: target.type,
     targetId: target.id,
-    metadata: { ...(target.label !== undefined ? { label: target.label } : {}), ...metadata },
+    metadata: { ...(target.label !== undefined ? { label: target.label } : {}), ...metadata, ...(await viaOf(ctx)) },
     success: true,
   });
 }

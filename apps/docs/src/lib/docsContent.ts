@@ -43,7 +43,7 @@ const bySlug = new Map(ALL.map((d) => [d.slug, d]));
 const START = ["guia/comecando", "guia/conteudo", "guia/blocos", "guia/plugins", "guia/empresa", "guia/publicar", "guia/integracoes", "guia/atualizar"];
 const LOOK = ["guia/temas", "guia/idiomas"];
 const EXTEND = ["guia/criar-bloco", "guia/criar-tema"];
-const ADVANCED = ["guia/agentes", "guia/variaveis", "guia/migrar", "guia/cli", "guia/telemetria"];
+const ADVANCED = ["guia/agentes", "guia/conectar-ia", "guia/variaveis", "guia/migrar", "guia/cli", "guia/telemetria"];
 const listed = new Set([...START, ...LOOK, ...EXTEND, ...ADVANCED]);
 const pick = (slugs: string[]) => slugs.map((s) => bySlug.get(s)).filter((d): d is Doc => Boolean(d));
 

@@ -80,3 +80,14 @@ export function inspectImage(path: string, bytes: Uint8Array): ImageInfo {
     }
   }
 }
+
+/** Extensão pelo conteúdo (imagem vinda de um link ou em base64, sem nome de arquivo). */
+export function sniffExtension(bytes: Uint8Array): string | null {
+  if (ascii(bytes, 1, 4) === "PNG") return ".png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return ".jpg";
+  if (ascii(bytes, 0, 3) === "GIF") return ".gif";
+  if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return ".webp";
+  if (ascii(bytes, 4, 8) === "ftyp" && /avi[fs]/.test(ascii(bytes, 8, 12))) return ".avif";
+  if (/<svg[\s>]/i.test(Buffer.from(bytes.subarray(0, 4096)).toString("utf8"))) return ".svg";
+  return null;
+}

@@ -35,6 +35,7 @@ In the table, "on" and "off" say how the plugin starts in each site type. A dash
 | Analytics (`analytics`) | Adds the Umami script to the pages, to count visits without cookies | off | off |
 | Activity log (`audit-log`) | History of what was done in the panel, and by whom. Only `root` sees it | on | on |
 | Media library (`media-manager`) | Organizes images in folders, with the details of each one | on | on |
+| AI connector (`ai-connector`) | Connects Claude, ChatGPT and other AI apps to the site through the connector address, with the panel login. Each person connects with their own account and the app only does what their role allows. See [Connect AI apps](./conectar-ia.en.md) | off | off |
 
 Plugins that depend on an outside service (Asaas, OpenRouter, Umami) only work once the key is set up. How to do that is in [Integrations](./integracoes.md).
 

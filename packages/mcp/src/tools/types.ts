@@ -23,6 +23,8 @@ export interface SchemaContext {
   state: SiteState;
   /** `false`: o bloco vira genérico (usado só na validação local dos argumentos). */
   typed: boolean;
+  /** Conector online (sem arquivos locais nem login pelo terminal). */
+  remote?: boolean;
 }
 
 /** O que as ferramentas enxergam do servidor. */
@@ -36,6 +38,16 @@ export interface RuntimeApi {
   refresh(): Promise<SiteState>;
   /** Ferramentas visíveis agora (para `whoami`). */
   toolNames(): string[];
+  /** Conector online: quem conectou e o que a conexão permite. Ausente no MCP local. */
+  remote?: RemoteConnection;
+}
+
+/** A conexão de um app de IA ao conector online (OAuth). */
+export interface RemoteConnection {
+  /** Nome que o app informou ao se registrar (não verificado). */
+  clientName?: string;
+  /** A conexão tem o escopo de gravação. Sem ele, só as ferramentas de leitura aparecem. */
+  canWrite: boolean;
 }
 
 export interface ToolContext {

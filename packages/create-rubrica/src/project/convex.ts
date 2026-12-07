@@ -17,9 +17,91 @@ export function reexportSource(module: string, names: readonly string[]): string
 
 const GENERATED_ROOT: Record<string, string> = {
   "convex/auth.ts": [GENERATED_HEADER, 'import { rubrica } from "./rubrica.config";', "", "export const { auth, signIn, signOut, store, isAuthenticated } = rubrica.auth;", ""].join("\n"),
-  "convex/http.ts": [GENERATED_HEADER, 'import { rubrica } from "./rubrica.config";', "", "export default rubrica.http;", ""].join("\n"),
+  // Rotas do núcleo (login, webhooks) e as do conector de IA (OAuth e /mcp).
+  "convex/http.ts": [
+    GENERATED_HEADER,
+    'import { registerMcpRoutes } from "@rubrica/mcp/convex";',
+    'import { rubrica } from "./rubrica.config";',
+    "",
+    "const http = rubrica.http;",
+    "registerMcpRoutes(http);",
+    "",
+    "export default http;",
+    "",
+  ].join("\n"),
+  // Componentes do Convex: o `mcp` guarda as conexões do conector de IA (OAuth).
+  "convex/convex.config.ts": [
+    GENERATED_HEADER,
+    'import { defineApp } from "convex/server";',
+    'import mcp from "@convex-dev/mcp/convex.config";',
+    "",
+    "const app = defineApp();",
+    "app.use(mcp);",
+    "",
+    "export default app;",
+    "",
+  ].join("\n"),
   "convex/crons.ts": [GENERATED_HEADER, 'import { rubrica } from "./rubrica.config";', "", "export default rubrica.crons;", ""].join("\n"),
 };
+
+/**
+ * Conector de IA (MCP online, `@rubrica/mcp`): as funções da página de autorização e a
+ * action Node que roda as ferramentas (o Ajv precisa do runtime Node).
+ */
+const MCP_FILES: Record<string, string> = {
+  "convex/rubrica/mcp.ts": [
+    GENERATED_HEADER,
+    'import { rubricaMcpApi } from "@rubrica/mcp/convex";',
+    "",
+    "export const { getAuthRequest, authorize, listConnections, revokeConnection } = rubricaMcpApi();",
+    "",
+  ].join("\n"),
+  "convex/rubrica/mcpNode.ts": [
+    GENERATED_HEADER,
+    '"use node";',
+    'import { createRpcAction } from "@rubrica/mcp/convex/node";',
+    'import { theme } from "../rubrica.theme";',
+    "",
+    "export const rpc = createRpcAction({ theme });",
+    "",
+  ].join("\n"),
+};
+
+/** Tema do site para o conector de IA (variações e receitas), lido do pacote instalado. */
+export const THEME_FILE = "convex/rubrica.theme.ts";
+
+export interface ThemeData {
+  package: string | null;
+  id: string;
+  label?: string;
+  variants: Record<string, unknown>;
+  overridden: string[];
+  recipes: Record<string, unknown>;
+  /** Por que não deu para ler o tema (valem as variações e receitas do núcleo). */
+  problem?: string;
+}
+
+/** Antes de ler o tema instalado (ou sem ele): valem as variações e receitas do núcleo. */
+export const CORE_THEME_DATA: ThemeData = {
+  package: null,
+  id: "nucleo",
+  variants: {},
+  overridden: [],
+  recipes: {},
+  problem: "O tema ainda não foi lido (rode npx create-rubrica update): valem as variações e receitas do núcleo.",
+};
+
+/** O tema como módulo (o ponto no nome deixa o arquivo fora dos módulos de funções do Convex). */
+export function themeSource(data: ThemeData): string {
+  const value = { ...data, source: data.problem ? "nucleo" : "tema" };
+  return [
+    GENERATED_HEADER,
+    "// Tema do site visto pelo conector de IA (variações por bloco e receitas). O CLI regenera no update e ao trocar de tema.",
+    "",
+    `export const theme = ${JSON.stringify(value, null, 2)};`,
+    "",
+  ].join("\n");
+}
 
 /** Criados uma vez; o projeto pode mudar (tabelas próprias no schema, por exemplo). */
 const OWNED_ROOT: Record<string, string> = {
@@ -79,7 +161,7 @@ export const rubrica = createRubrica({ blocks });
  * (sem ele, as do manifesto deste CLI).
  */
 export function convexFiles(modules: Record<string, readonly string[]> = CORE_MODULES): Record<string, string> {
-  const files: Record<string, string> = { ...GENERATED_ROOT };
+  const files: Record<string, string> = { ...GENERATED_ROOT, ...MCP_FILES, [THEME_FILE]: themeSource(CORE_THEME_DATA) };
   for (const [module, names] of Object.entries(modules)) files[`convex/rubrica/${module}.ts`] = reexportSource(module, names);
   return files;
 }

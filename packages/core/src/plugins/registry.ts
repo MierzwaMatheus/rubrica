@@ -169,6 +169,22 @@ export const CORE_PLUGINS: PluginDefinition[] = [
     defaultEnabled: { pessoal: true, empresa: true },
     admin: [{ path: "/admin/midia", label: "Mídia", icon: "image", roles: [...ADMIN, "content-editor", "blog-editor"] }],
   }),
+  definePlugin({
+    id: "ai-connector",
+    label: "Conector de IA",
+    description: "Conecta o Claude, o ChatGPT e outros apps de IA ao site: cada pessoa autoriza com a própria conta e o app só faz o que o papel dela permite.",
+    kinds: [...both],
+    defaultEnabled: { pessoal: false, empresa: false },
+    admin: [
+      {
+        path: "/admin/conector-ia",
+        label: "Conector de IA",
+        icon: "plug",
+        roles: ["root", "admin", "content-editor", "blog-editor", "proposal-editor", "comercial"],
+        group: "Administração",
+      },
+    ],
+  }),
 ];
 
 /** Ids da v1 que mudaram (usado pelo `migrar`). `null` = removido. */

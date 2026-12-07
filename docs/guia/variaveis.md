@@ -57,6 +57,7 @@ npx convex env set NOME valor --prod     # no banco de produção
 | `OPENROUTER_API_KEY` | Chave do OpenRouter, para a tradução com IA e o currículo por vaga |
 | `OPENROUTER_MODELS` | Opcional. Os modelos da tradução, em ordem de preferência |
 | `OPENROUTER_RESUME_MODELS` | Opcional. Os três modelos do currículo por vaga |
+| `MCP_CONSENT_URL` | Opcional. Endereço da página em que a pessoa autoriza um app de IA (plugin Conector de IA). Por padrão é `SITE_URL` + `/admin/conectar`; mude só para testar no computador (`http://localhost:4321/admin/conectar`, no banco de desenvolvimento) |
 
 ### Pagamentos (Asaas)
 

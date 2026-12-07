@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { adminScreens, buildMenu, screenAccess, staticAdminPaths } from "../../src/admin/routes";
 import { CORE_PLUGINS } from "../../src/plugins/registry";
+import { hasMenuIcon } from "../../src/admin/lib/icons";
 import { enabledPlugins } from "../../src/plugins/contract";
 
 const ctx = (role: Parameters<typeof screenAccess>[1]["role"], kind: "pessoal" | "empresa" = "pessoal", configured: Record<string, boolean> = {}) => ({
@@ -66,6 +67,11 @@ describe("telas e menu do painel", () => {
     expect(staticAdminPaths(CORE_PLUGINS)).toEqual(expect.arrayContaining(["conectar", "conector-ia"]));
     expect(screenAccess("/admin/conectar", ctx("blog-editor")).status).toBe("ok");
     expect(screenAccess("/admin/conector-ia", ctx("blog-editor")).status).toBe("plugin-off");
+  });
+
+  it("toda tela tem ícone no menu (nada de círculo genérico)", () => {
+    const missing = adminScreens(CORE_PLUGINS).filter((s) => !hasMenuIcon(s.icon)).map((s) => `${s.path} (${s.icon})`);
+    expect(missing).toEqual([]);
   });
 
   it("agrupa: coleções em Conteúdo, vendas em Comercial", () => {

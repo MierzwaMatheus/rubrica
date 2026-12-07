@@ -105,9 +105,36 @@ export interface RemoteCall {
   params?: Record<string, unknown>;
 }
 
+/** O tema como o CLI grava em `convex/rubrica.theme.ts` (JSON, tipos largos). */
+export interface ThemeInput {
+  package?: string | null;
+  id: string;
+  label?: string;
+  variants?: object;
+  overridden?: readonly string[];
+  recipes?: object;
+  source?: string;
+  problem?: string;
+}
+
+function toThemeInfo(input: ThemeInput): ThemeInfo {
+  // Tema não lido: as variações e receitas do núcleo, com o motivo.
+  if (input.source === "nucleo") return { ...CORE_THEME, package: input.package ?? null, ...(input.problem ? { problem: input.problem } : {}) };
+  return {
+    package: input.package ?? null,
+    id: input.id,
+    ...(input.label ? { label: input.label } : {}),
+    source: input.source === "nucleo" ? "nucleo" : "tema",
+    variants: (input.variants ?? {}) as ThemeInfo["variants"],
+    overridden: [...(input.overridden ?? [])],
+    recipes: (input.recipes ?? {}) as ThemeInfo["recipes"],
+    ...(input.problem ? { problem: input.problem } : {}),
+  };
+}
+
 export interface RemoteRuntimeOptions {
-  /** Tema do site (`convex/rubrica.theme.json`, gerado pelo CLI). Sem ele, valem as variações do núcleo. */
-  theme?: Omit<ThemeInfo, "source"> & { source?: ThemeInfo["source"] };
+  /** Tema do site (`convex/rubrica.theme.ts`, gerado pelo CLI). Sem ele, valem as variações do núcleo. */
+  theme?: ThemeInput;
   convexUrl?: string;
   /** Troca o cliente HTTP (testes). */
   client?: RubricaClient;
@@ -118,7 +145,7 @@ export function remoteRuntime(call: Pick<RemoteCall, "userId" | "connectionId" |
   const client =
     opts.client ??
     new TokenClient(convexUrl, mintUserToken({ userId: call.userId, connectionId: call.connectionId, privateKey: requireEnv("JWT_PRIVATE_KEY"), issuer: requireEnv("CONVEX_SITE_URL") }));
-  const theme: ThemeInfo = opts.theme ? { ...opts.theme, source: opts.theme.source ?? "tema" } : { ...CORE_THEME, problem: "O projeto não informou o tema (rode o update do Rubrica): valem as variações e receitas do núcleo." };
+  const theme: ThemeInfo = opts.theme ? toThemeInfo(opts.theme) : { ...CORE_THEME, problem: "O projeto não informou o tema (rode o update do Rubrica): valem as variações e receitas do núcleo." };
   return new Runtime(
     { root: null, name: "conector", convexUrl, source: "conector online", environment: "desconhecido" },
     CONNECTION_SESSION,

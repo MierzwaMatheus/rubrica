@@ -6,7 +6,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readConvexDir } from "../project/disk.js";
-import { installedVersion, loadInstalledCore, type InstalledCore } from "../project/introspect.js";
+import { installedVersion, loadInstalledCore, loadThemeData, type InstalledCore } from "../project/introspect.js";
+import { themeSource } from "../project/convex.js";
 import { planUpdate } from "../project/update.js";
 import { MARK } from "../project/files.js";
 import { findProjectDir, readState } from "../state.js";
@@ -25,7 +26,9 @@ export async function verifyProject(projectDir: string, loadCore: (dir: string) 
     return null;
   });
   if (core) {
-    const plan = planUpdate({ packages: [], modules: core.modules, convexOnDisk: readConvexDir(projectDir), migrations: [], fromVersion: state.version, ejected: [] });
+    // O tema do conector de IA é conferido contra o tema instalado.
+    const themeFile = installedVersion(projectDir, themePkg) ? themeSource(await loadThemeData(projectDir, themePkg)) : undefined;
+    const plan = planUpdate({ packages: [], modules: core.modules, convexOnDisk: readConvexDir(projectDir), migrations: [], fromVersion: state.version, ejected: [], ...(themeFile && { themeFile }) });
     const stale = [...plan.convex.write, ...plan.convex.create, ...plan.convex.remove];
     if (stale.length) problems.push(`convex/ fora do núcleo instalado (${core.version}): ${stale.join(", ")}. Rode npx create-rubrica update --yes (ele regenera).`);
     if (core.version !== state.version) notes.push(`O rubrica.json diz ${state.version} e o instalado é ${core.version}: rode npx create-rubrica update.`);

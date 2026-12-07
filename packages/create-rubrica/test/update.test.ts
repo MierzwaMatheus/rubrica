@@ -1,3 +1,5 @@
+import { THEME_FILE, themeSource } from "../src/project/convex";
+import { loadThemeData } from "../src/project/introspect";
 import { describe, expect, it } from "vitest";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -147,6 +149,9 @@ describe("update --dry-run (projeto instalado)", () => {
 
   it("verificar aponta o convex/ fora do núcleo e passa quando em dia", async () => {
     const dir = installedProject();
+    // O create grava o tema do núcleo; depois de instalar, o do tema instalado.
+    expect((await verifyProject(dir)).problems.join(" ")).toMatch(/convex\/rubrica\.theme\.ts/);
+    writeFileSync(join(dir, THEME_FILE), themeSource(await loadThemeData(dir, "@rubrica/theme-padrao")));
     expect((await verifyProject(dir)).problems).toEqual([]);
     writeFileSync(join(dir, "convex/rubrica/posts.ts"), "// Gerado pelo Rubrica (@rubrica/core). Não edite: atualize o pacote.\nantigo\n");
     const { problems } = await verifyProject(dir);

@@ -318,6 +318,30 @@ export interface AiResume {
 
 type SettingsPatch = Partial<Omit<SiteSettings, "kind">> & { kind?: SiteKind };
 
+/** Pedido de autorização de um app de IA (conector online, componente `@convex-dev/mcp`). */
+export interface McpAuthRequest {
+  serverName: string;
+  kind: "redirect" | "device";
+  clientId: string;
+  /** Nome que o próprio app informou (não verificado). */
+  clientName?: string;
+  clientUri?: string;
+  redirectUri?: string;
+  status: "pending" | "approved" | "denied" | string;
+  scopes: { name: string; description: string }[];
+}
+
+/** Um app de IA conectado. */
+export interface McpConnection {
+  id: string;
+  kind: "oauth" | "apiKey";
+  name: string;
+  clientId?: string;
+  scopes: string[];
+  createdAt: number;
+  lastUsedAt?: number;
+}
+
 export const api = {
   users: {
     isSetupRequired: q<Empty, boolean>("users", "isSetupRequired"),
@@ -447,6 +471,12 @@ export const api = {
     linkPlan: m<{ planId: string; billingType?: BillingType }, { uniqueLink: string; href: string }>("checkouts", "linkPlan"),
     unlinkPlan: m<{ planId: string }, null>("checkouts", "unlinkPlan"),
     listLinks: q<Empty, PaymentLink[]>("checkouts", "listLinks"),
+  },
+  mcp: {
+    getAuthRequest: q<{ requestId: string }, McpAuthRequest | null>("mcp", "getAuthRequest"),
+    authorize: a<{ requestId: string; approve: boolean }, { redirectUrl: string | null }>("mcp", "authorize"),
+    listConnections: q<Empty, McpConnection[]>("mcp", "listConnections"),
+    revokeConnection: m<{ id: string }, boolean>("mcp", "revokeConnection"),
   },
   aiResumes: {
     list: q<{ includeDeleted?: boolean }, AiResume[]>("aiResumes", "list"),

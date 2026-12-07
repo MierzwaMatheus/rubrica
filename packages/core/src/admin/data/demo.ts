@@ -205,7 +205,29 @@ export function createDemoStore(options: DemoOptions) {
     return structuredClone({ site: state.settings, pages, collections, texts: state.texts });
   }
 
+  // Conector de IA: um app conectado de exemplo e um pedido de autorização ("demo").
+  const mcpConnections: Data[] = [
+    { id: "conexao-demo", kind: "oauth", name: "Claude", clientId: "mcp_client_demo", scopes: ["rubrica:read", "rubrica:write"], createdAt: Date.now() - 3 * 86_400_000, lastUsedAt: Date.now() - 3_600_000 },
+  ];
+  let mcpRequestStatus: "pending" | "approved" | "denied" = "pending";
+
   const queries: Record<string, (args: Data) => unknown> = {
+    "mcp:listConnections": () => (require("panel"), structuredClone(mcpConnections)),
+    "mcp:getAuthRequest": (args) =>
+      args.requestId === "demo"
+        ? {
+            serverName: "Rubrica",
+            kind: "redirect",
+            clientId: "mcp_client_demo",
+            clientName: "Claude",
+            redirectUri: "https://claude.ai/api/mcp/auth_callback",
+            status: mcpRequestStatus,
+            scopes: [
+              { name: "rubrica:read", description: "Ver o conteúdo do site: páginas, blocos, posts, projetos, textos, imagens e configurações" },
+              { name: "rubrica:write", description: "Criar, editar, publicar e apagar conteúdo, dentro do que o seu papel no painel permite" },
+            ],
+          }
+        : null,
     "users:isSetupRequired": () => false,
     "users:me": () => {
       const user = state.users.find((u) => u.userId === state.session);
@@ -277,6 +299,12 @@ export function createDemoStore(options: DemoOptions) {
     },
   };
   const mutations: Record<string, (args: Data) => unknown> = {
+    "mcp:revokeConnection": (args) => {
+      require("panel");
+      const i = mcpConnections.findIndex((c) => c.id === args.id);
+      if (i >= 0) mcpConnections.splice(i, 1);
+      return i >= 0;
+    },
     "users:setRole": (args) => {
       const me = require("users");
       if (args.userId === me.userId) throw new Error("Você não pode mudar o próprio papel");
@@ -436,6 +464,13 @@ export function createDemoStore(options: DemoOptions) {
   };
 
   const actions: Record<string, (args: Data) => unknown> = {
+    "mcp:authorize": (args) => {
+      require("panel");
+      if (args.requestId !== "demo" || mcpRequestStatus !== "pending") throw new Error("This request has expired. Start again from your agent.");
+      mcpRequestStatus = args.approve ? "approved" : "denied";
+      // Na demonstração não há app esperando a volta.
+      return { redirectUrl: null };
+    },
     "users:create": (args) => {
       const me = actor();
       if (me.role !== "root") throw new Error("Sem permissão para esta ação");

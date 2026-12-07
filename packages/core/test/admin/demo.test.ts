@@ -58,4 +58,16 @@ describe("backend de demonstração do painel", () => {
     expect(() => s.query(api.users.list, {})).toThrow(/Sem permissão/);
     expect(() => s.mutate(api.settings.update, { patch: { url: "https://x.dev" } })).toThrow(/Sem permissão/);
   });
+
+  it("conector de IA: pedido de demonstração, autorizar e desconectar", async () => {
+    const s = await store();
+    expect(s.query(api.mcp.getAuthRequest, { requestId: "outro" })).toBeNull();
+    expect(s.query(api.mcp.getAuthRequest, { requestId: "demo" })).toMatchObject({ clientName: "Claude", status: "pending" });
+    expect(s.act(api.mcp.authorize, { requestId: "demo", approve: true })).toEqual({ redirectUrl: null });
+    expect(s.query(api.mcp.getAuthRequest, { requestId: "demo" })).toMatchObject({ status: "approved" });
+    expect(() => s.act(api.mcp.authorize, { requestId: "demo", approve: true })).toThrow(/expired/);
+    const [conn] = s.query(api.mcp.listConnections, {}) as { id: string }[];
+    expect(s.mutate(api.mcp.revokeConnection, { id: conn!.id })).toBe(true);
+    expect(s.query(api.mcp.listConnections, {})).toEqual([]);
+  });
 });

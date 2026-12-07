@@ -56,6 +56,18 @@ describe("telas e menu do painel", () => {
     expect(screenAccess("/admin", ctx(null)).status).toBe("forbidden");
   });
 
+  it("conector de IA: tela do plugin para todo papel do painel, autorização fora do menu", () => {
+    const items = (role: Parameters<typeof screenAccess>[1]["role"], configured = {}) => buildMenu(ctx(role, "pessoal", configured)).flatMap((g) => g.items.map((i) => i.label));
+    expect(items("root")).not.toContain("Conector de IA");
+    for (const role of ["root", "admin", "content-editor", "blog-editor", "proposal-editor", "comercial"] as const) {
+      expect(items(role, { "ai-connector": true })).toContain("Conector de IA");
+    }
+    expect(items("root", { "ai-connector": true })).not.toContain("Autorizar app de IA");
+    expect(staticAdminPaths(CORE_PLUGINS)).toEqual(expect.arrayContaining(["conectar", "conector-ia"]));
+    expect(screenAccess("/admin/conectar", ctx("blog-editor")).status).toBe("ok");
+    expect(screenAccess("/admin/conector-ia", ctx("blog-editor")).status).toBe("plugin-off");
+  });
+
   it("agrupa: coleções em Conteúdo, vendas em Comercial", () => {
     const groups = Object.fromEntries(buildMenu(ctx("root")).map((g) => [g.group, g.items.map((i) => i.label)]));
     expect(groups["Conteúdo"]).toEqual(expect.arrayContaining(["Blog", "Projetos", "Depoimentos"]));

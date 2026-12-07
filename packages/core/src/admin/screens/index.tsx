@@ -36,6 +36,7 @@ const SCREENS: Record<string, LazyExoticComponent<ComponentType>> = {
   "/admin/plugins": lazy(() => import("./Plugins")),
   "/admin/usuarios": lazy(() => import("./Users")),
   "/admin/conta": lazy(() => import("./Account")),
+  "/admin/conector-ia": lazy(() => import("./AiConnector")),
 };
 
 function Notice({ title, children, icon }: { title: string; children: React.ReactNode; icon: React.ReactNode }) {

@@ -34,6 +34,9 @@ export interface DependencySpecs {
 /** Versão do servidor MCP com que este CLI foi feito. */
 export const MCP_VERSION: string = mcpPkg.version;
 
+/** Componente do Convex do conector de IA (a mesma versão fixa que o `@rubrica/mcp` usa). */
+export const CONNECTOR_COMPONENT = { name: "@convex-dev/mcp", version: (mcpPkg.dependencies as Record<string, string>)["@convex-dev/mcp"]! };
+
 export const defaultDependencySpecs = (): DependencySpecs => ({ core: `^${CORE_VERSION}`, theme: `^${CORE_VERSION}`, cli: `^${CLI_PACKAGE_VERSION}`, mcp: `^${MCP_VERSION}` });
 
 declare const __CLI_VERSION__: string | undefined;
@@ -46,6 +49,7 @@ export function packageJson(name: string, state: RubricaState, deps: DependencyS
     "@astrojs/react": pick("@astrojs/react"),
     "@auth/core": pick("@auth/core"),
     "@convex-dev/auth": pick("@convex-dev/auth"),
+    [CONNECTOR_COMPONENT.name]: CONNECTOR_COMPONENT.version,
     "@rubrica/core": deps.core,
     [themePackage(state.tema)]: deps.theme,
     astro: pick("astro"),

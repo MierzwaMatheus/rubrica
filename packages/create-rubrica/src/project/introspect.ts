@@ -4,6 +4,7 @@
  * pacotes do Rubrica são TypeScript (o Node não roda TS dentro de node_modules), por
  * isso não dá para só importar.
  */
+import type { ThemeData } from "./convex.js";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -123,4 +124,21 @@ export async function loadThemeRecipe(projectDir: string, themePkg: string, kind
     `import theme from ${JSON.stringify(themePkg)};
 export default JSON.parse(JSON.stringify(theme.recipes?.[${JSON.stringify(kind)}] ?? null));`,
   );
+}
+
+/**
+ * O que o conector de IA precisa do tema instalado: variações por bloco, blocos que o
+ * tema desenha e receitas. Nunca lança: sem o tema, valem as do núcleo, com o motivo.
+ */
+export async function loadThemeData(projectDir: string, themePkg: string): Promise<ThemeData> {
+  try {
+    return await evaluateInProject<ThemeData>(
+      projectDir,
+      `import theme from ${JSON.stringify(themePkg)};
+export default JSON.parse(JSON.stringify({ package: ${JSON.stringify(themePkg)}, id: theme.id, label: theme.label, variants: theme.variants ?? {}, overridden: Object.keys(theme.blocks ?? {}), recipes: theme.recipes ?? {} }));`,
+    );
+  } catch (err) {
+    const reason = String((err as Error).message ?? err).split("\n")[0]!.slice(0, 200);
+    return { package: themePkg, id: "nucleo", variants: {}, overridden: [], recipes: {}, problem: `Não consegui ler o tema ${themePkg} (${reason}): valem as variações e receitas do núcleo.` };
+  }
 }

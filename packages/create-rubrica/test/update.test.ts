@@ -135,7 +135,9 @@ describe("update --dry-run (projeto instalado)", () => {
       { pkg: "@rubrica/core", from: workspaceVersion("packages/core"), to: "2.1.0" },
       { pkg: "@rubrica/theme-padrao", from: workspaceVersion("packages/themes/padrao"), to: "2.1.0" },
     ]);
-    expect(plan.convex.write).toEqual(["convex/rubrica/posts.ts"]);
+    // O tema do conector de IA sai do tema instalado (o gerado no create é o do núcleo).
+    expect([...plan.convex.write].sort()).toEqual(["convex/rubrica.theme.ts", "convex/rubrica/posts.ts"]);
+    expect(plan.files["convex/rubrica.theme.ts"]).toContain('"package": "@rubrica/theme-padrao"');
     expect(plan.ejectedChanged.map((e) => e.tipo)).toEqual(["hero"]);
 
     await runUpdate(["--dry-run"], { cwd: dir, runner: shell.runner });

@@ -22,9 +22,9 @@ import { errorOutput, run as defaultRun, tail, type Runner } from "../utils/exec
 import { projectPackageManager, writeFiles } from "../utils/fs.js";
 import { buildPristine } from "../v1/pristine.js";
 import type { RubricaState as V1State } from "../v1/state.js";
-import { convexFiles } from "../project/convex.js";
+import { convexFiles, THEME_FILE, themeSource } from "../project/convex.js";
 import { CORE_VERSION, GITIGNORE, defaultDependencySpecs, projectFiles, type DependencySpecs } from "../project/files.js";
-import { loadInstalledCore, loadThemeRecipe } from "../project/introspect.js";
+import { loadInstalledCore, loadThemeData, loadThemeRecipe } from "../project/introspect.js";
 import { convertV1, type ConvertResult, type V1RubricaJson } from "../migrate/convert.js";
 import { readV1ProjectTexts, SAVED_TEXTS_FILE, type ReadTexts } from "../migrate/v1-translations.js";
 import { listCustomizations, type Customization } from "../migrate/customizations.js";
@@ -343,6 +343,7 @@ async function runFull(projectDir: string, values: Record<string, string>, flags
       s.stop("Instalado.");
       const core = await loadInstalledCore(projectDir);
       writeFiles(projectDir, convexFiles(core.modules));
+      writeFiles(projectDir, { [THEME_FILE]: themeSource(await loadThemeData(projectDir, themePackage(state.tema))) });
     } catch (err) {
       s.stop("A instalação falhou.");
       log.warn(`Rode ${pm} install à mão:\n${tail(errorOutput(err))}`);

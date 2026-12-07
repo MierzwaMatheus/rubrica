@@ -13,7 +13,9 @@ import { projectPackageManager, writeFiles } from "../utils/fs.js";
 import { runScript } from "../utils/packageManager.js";
 import { CORE_MODULES } from "../core-manifest.js";
 import { readConvexDir } from "../project/disk.js";
-import { installedVersion, loadInstalledCore, type InstalledCore } from "../project/introspect.js";
+import { installedVersion, loadInstalledCore, loadThemeData, type InstalledCore } from "../project/introspect.js";
+import { themeSource, type ThemeData } from "../project/convex.js";
+import { CONNECTOR_COMPONENT, MCP_VERSION } from "../project/files.js";
 import { formatPlan, planUpdate, type PackageBump, type UpdatePlan } from "../project/update.js";
 import { findProjectDir, readState, updateState } from "../state.js";
 import { getTheme, themePackage } from "../themes.js";
@@ -25,7 +27,11 @@ export interface UpdateDeps {
   cwd: string;
   runner?: Runner;
   loadCore?: (projectDir: string) => Promise<InstalledCore>;
+  /** Lê o tema instalado (testes trocam). */
+  loadTheme?: (projectDir: string, themePkg: string) => Promise<ThemeData>;
 }
+
+const isLocalSpec = (spec: string) => spec.startsWith("link:") || spec.startsWith("file:") || spec.startsWith("workspace:");
 
 function isGitClean(runner: Runner, cwd: string): boolean | null {
   try {
@@ -47,12 +53,15 @@ function latestVersion(runner: Runner, cwd: string, pkg: string, tag?: string): 
 export async function computeUpdatePlan(projectDir: string, deps: UpdateDeps, target?: string): Promise<{ plan: UpdatePlan; core: InstalledCore | null }> {
   const runner = deps.runner ?? defaultRun;
   const state = readState(projectDir);
-  const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8")) as { dependencies?: Record<string, string> };
+  const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   const themePkg = themePackage(state.tema);
-  const packages: PackageBump[] = ["@rubrica/core", themePkg].map((name) => {
-    const spec = pkg.dependencies?.[name] ?? "";
+  const specOf = (name: string) => pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
+  // O @rubrica/mcp (servidor local e conector de IA) sobe junto quando o projeto já tem.
+  const names = ["@rubrica/core", themePkg, ...(specOf("@rubrica/mcp") ? ["@rubrica/mcp"] : [])];
+  const packages: PackageBump[] = names.map((name) => {
+    const spec = specOf(name) ?? "";
     const from = installedVersion(projectDir, name);
-    if (spec.startsWith("link:") || spec.startsWith("file:") || spec.startsWith("workspace:")) return { pkg: name, from, to: from ?? "?", local: true };
+    if (isLocalSpec(spec)) return { pkg: name, from, to: from ?? "?", local: true };
     const to = target ?? latestVersion(runner, projectDir, name) ?? from ?? "?";
     return { pkg: name, from, to };
   });
@@ -69,8 +78,30 @@ export async function computeUpdatePlan(projectDir: string, deps: UpdateDeps, ta
     migrations: core?.migrations ?? [],
     fromVersion: state.version,
     ejected: ejectedStatus(projectDir, state).map((e) => ({ tipo: e.tipo, status: e.status, arquivo: e.entry.arquivo, ...(e.original && { original: e.original }) })),
+    themeFile: themeSource(await (deps.loadTheme ?? loadThemeData)(projectDir, themePkg)),
   });
   return { plan, core };
+}
+
+interface MissingPackage {
+  spec: string;
+  dev: boolean;
+  exact: boolean;
+}
+
+/** Pacotes do conector de IA que o projeto ainda não tem. */
+export function missingConnectorPackages(projectDir: string): MissingPackage[] {
+  const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  const has = (name: string) => !!(pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]);
+  const out: MissingPackage[] = [];
+  if (!has(CONNECTOR_COMPONENT.name)) out.push({ spec: `${CONNECTOR_COMPONENT.name}@${CONNECTOR_COMPONENT.version}`, dev: false, exact: true });
+  if (!has("@rubrica/mcp")) out.push({ spec: `@rubrica/mcp@^${MCP_VERSION}`, dev: true, exact: false });
+  return out;
+}
+
+function addArgs(pm: string, m: MissingPackage): string[] {
+  const cmd = pm === "npm" ? "install" : "add";
+  return [cmd, m.spec, ...(m.dev ? ["-D"] : []), ...(m.exact ? (pm === "yarn" ? ["--exact"] : ["--save-exact"]) : [])];
 }
 
 export async function runUpdate(argv: string[], deps: UpdateDeps): Promise<void> {
@@ -105,6 +136,19 @@ export async function runUpdate(argv: string[], deps: UpdateDeps): Promise<void>
     try {
       runner(pm, [pm === "npm" ? "install" : "add", ...bumps.map((b) => `${b.pkg}@^${b.to}`)], { cwd: projectDir });
       s.stop("Pacotes atualizados.");
+    } catch (err) {
+      s.stop("A instalação falhou.");
+      throw new Error(`O ${pm} não conseguiu instalar:\n${tail(errorOutput(err))}`);
+    }
+  }
+
+  // Conector de IA: o componente do Convex (versão fixa) e o @rubrica/mcp, se faltarem.
+  const missing = missingConnectorPackages(projectDir);
+  if (missing.length) {
+    s.start(`Instalando ${missing.map((m) => m.spec).join(" e ")} (conector de IA)...`);
+    try {
+      for (const m of missing) runner(pm, addArgs(pm, m), { cwd: projectDir });
+      s.stop("Conector de IA instalado (o plugin vem desligado).");
     } catch (err) {
       s.stop("A instalação falhou.");
       throw new Error(`O ${pm} não conseguiu instalar:\n${tail(errorOutput(err))}`);

@@ -3,7 +3,7 @@
  * Puro: recebe o que está no disco e no pacote instalado e devolve o que fazer.
  */
 import type { CoreMigration } from "./introspect.js";
-import { convexFiles, convexOwnedFiles, GENERATED_HEADER } from "./convex.js";
+import { convexFiles, convexOwnedFiles, GENERATED_HEADER, THEME_FILE } from "./convex.js";
 
 export interface PackageBump {
   pkg: string;
@@ -24,11 +24,23 @@ export interface UpdatePlanInput {
   /** Versão do núcleo antes da atualização (o `version` do rubrica.json). */
   fromVersion: string;
   ejected: { tipo: string; status: "igual" | "mudou" | "sumiu"; arquivo: string; original?: string }[];
+  /** `convex/rubrica.theme.ts` com o tema instalado (só depois de instalar a versão nova). */
+  themeFile?: string;
 }
+
+/**
+ * Gerados que um projeto pode já ter escrito por conta própria (sem o cabeçalho do
+ * Rubrica): o `update` não sobrescreve e avisa o que acrescentar.
+ */
+const MAY_BE_OWN: Record<string, string> = {
+  "convex/convex.config.ts": 'acrescente o componente do conector de IA: import mcp from "@convex-dev/mcp/convex.config"; app.use(mcp);',
+};
 
 export interface UpdatePlan {
   packages: PackageBump[];
   convex: { write: string[]; create: string[]; remove: string[]; keepOwned: string[] };
+  /** Arquivos que o projeto escreveu e o `update` não mexe, com o que fazer à mão. */
+  manual: { path: string; todo: string }[];
   files: Record<string, string>;
   migrations: CoreMigration[];
   ejectedChanged: UpdatePlanInput["ejected"];
@@ -53,13 +65,16 @@ export function compareVersions(a: string, b: string): number {
 }
 
 export function planUpdate(input: UpdatePlanInput): UpdatePlan {
-  const generated = convexFiles(input.modules);
+  const generated: Record<string, string> = { ...convexFiles(input.modules), ...(input.themeFile ? { [THEME_FILE]: input.themeFile } : {}) };
   const write: string[] = [];
   const create: string[] = [];
+  const manual: UpdatePlan["manual"] = [];
   for (const [path, content] of Object.entries(generated)) {
     const current = input.convexOnDisk[path];
     if (current === undefined) create.push(path);
-    else if (current !== content) write.push(path);
+    else if (path in MAY_BE_OWN && !current.startsWith(GENERATED_HEADER)) {
+      if (!current.includes("@convex-dev/mcp/convex.config")) manual.push({ path, todo: MAY_BE_OWN[path]! });
+    } else if (current !== content) write.push(path);
   }
   // Arquivo gerado de um módulo que o núcleo não tem mais (só com a lista do núcleo em mãos).
   const known = Object.keys(input.modules).length > 0;
@@ -80,6 +95,7 @@ export function planUpdate(input: UpdatePlanInput): UpdatePlan {
   return {
     packages: input.packages,
     convex: { write, create, remove, keepOwned },
+    manual,
     files,
     migrations,
     ejectedChanged: input.ejected.filter((e) => e.status !== "igual"),
@@ -95,6 +111,7 @@ export function formatPlan(plan: UpdatePlan): string {
   for (const p of write) lines.push(`  atualizar ${p}`);
   for (const p of create) lines.push(`  criar ${p}`);
   for (const p of remove) lines.push(`  apagar ${p} (o módulo saiu do núcleo)`);
+  for (const m of plan.manual) lines.push(`  à mão: ${m.path} é do projeto; ${m.todo}`);
   if (plan.migrations.length) {
     lines.push("Migrações de dados (rodar no Convex de desenvolvimento; produção só com ok):");
     for (const m of plan.migrations) lines.push(`  ${m.id} (desde ${m.since}): ${m.description} → npx convex run ${m.fn}${m.args ? ` '${JSON.stringify(m.args)}'` : ""}`);

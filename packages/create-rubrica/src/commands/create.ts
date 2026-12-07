@@ -13,9 +13,9 @@ import { normalizeEmail, normalizeHandle, normalizeUrl, validateEmail, validateU
 import { packageManagerFromUserAgent, runScript } from "../utils/packageManager.js";
 import { COMMON_LOCALES, normalizeLocales } from "../locales.js";
 import { defaultPlugins, pluginOptions, pluginsRecord, presetPlugins, unknownPlugins } from "../plugins.js";
-import { convexFiles } from "../project/convex.js";
+import { convexFiles, THEME_FILE, themeSource, type ThemeData } from "../project/convex.js";
 import { CORE_VERSION, defaultDependencySpecs, projectFiles, type DependencySpecs } from "../project/files.js";
-import { loadInstalledCore } from "../project/introspect.js";
+import { loadInstalledCore, loadThemeData } from "../project/introspect.js";
 import type { RubricaState } from "../state.js";
 import { COLOR_MODES, getTheme, initialFonts, resolveTheme, SCHEME_IDS, SCHEME_OPTIONS, THEMES, themePackage, type ColorMode } from "../themes.js";
 import { ask, canAsk, choose, chooseMany, log, note, outro, spinner } from "../ui.js";
@@ -59,6 +59,8 @@ export interface CreateDeps {
   runner?: Runner;
   /** Lê as funções do núcleo instalado (o teste de ponta a ponta usa o de verdade). */
   loadCore?: typeof loadInstalledCore;
+  /** Lê o tema instalado (testes trocam). */
+  loadTheme?: (projectDir: string, themePkg: string) => Promise<ThemeData>;
 }
 
 /** Monta as opções a partir das flags (e das perguntas, se der para perguntar). */
@@ -242,6 +244,9 @@ async function install(options: CreateOptions, runner: Runner, deps: CreateDeps)
   } catch (err) {
     log.warn(`Não consegui ler as funções do @rubrica/core instalado (${(err as Error).message}); o convex/ ficou com as da versão ${CORE_VERSION}. Rode npx create-rubrica verificar.`);
   }
+  // Tema visto pelo conector de IA (nunca lança: sem o tema, ficam as variações do núcleo).
+  const theme = await (deps.loadTheme ?? loadThemeData)(dir, themePackage(options.state.tema));
+  writeFiles(dir, { [THEME_FILE]: themeSource(theme) });
 }
 
 export interface RunCreateDeps extends CreateDeps {

@@ -44,7 +44,7 @@ const base64url = (value: string | Buffer) => Buffer.from(value).toString("base6
 export function normalizePem(key: string): string {
   const match = key.trim().match(/^(-----BEGIN [A-Z ]+-----)\s*([\s\S]+?)\s*(-----END [A-Z ]+-----)$/);
   if (!match) return key;
-  const body = match[2].replace(/\s+/g, "").match(/.{1,64}/g)?.join("\n") ?? "";
+  const body = (match[2] ?? "").replace(/\s+/g, "").match(/.{1,64}/g)?.join("\n") ?? "";
   return `${match[1]}\n${body}\n${match[3]}\n`;
 }
 

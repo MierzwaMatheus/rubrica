@@ -15,7 +15,7 @@ export interface RubricaClient {
   upload(url: string, bytes: Uint8Array, contentType: string): Promise<{ storageId: string }>;
 }
 
-export type ErrorKind = "auth" | "forbidden" | "missing-function" | "validation" | "server" | "network";
+export type ErrorKind = "auth" | "forbidden" | "scope" | "missing-function" | "validation" | "server" | "network";
 
 export class RubricaError extends Error {
   constructor(

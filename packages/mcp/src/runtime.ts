@@ -162,7 +162,7 @@ export class Runtime implements RuntimeApi {
     try {
       const state = await this.ensureState();
       if (!this.scopeAllows(tool)) {
-        throw new RubricaError(`A ferramenta ${name} grava, e este app foi conectado só para leitura. Para gravar, a pessoa precisa reconectar o app autorizando a gravação.`, "forbidden");
+        throw new RubricaError(`A ferramenta ${name} grava, e este app foi conectado só para leitura. Para gravar, a pessoa precisa reconectar o app autorizando a gravação.`, "scope");
       }
       if (!isVisible(tool, state)) {
         if (!state.me) throw new RubricaError(`Sem login. ${state.problem ?? this.loginHint}`, "auth");
@@ -190,7 +190,9 @@ export class Runtime implements RuntimeApi {
           ? this.loginHint
           : e.kind === "forbidden"
             ? "O papel desta conta não permite a ação. Não tente contornar; avise a pessoa."
-            : undefined;
+            : e.kind === "scope"
+              ? "Avise a pessoa: para gravar, ela desconecta e conecta o app de novo, autorizando a gravação."
+              : undefined;
       return { error: redact(e.message), kind: e.kind, ...(hint ? { hint } : {}) };
     }
     if (e instanceof ConfigError) return { error: e.message };

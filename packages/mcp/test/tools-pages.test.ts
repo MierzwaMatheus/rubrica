@@ -142,7 +142,7 @@ describe("páginas e blocos pelo MCP", () => {
 
 /** Backend de mentira para os blocos de um case: o demo ainda não tem as funções de projeto. */
 function fakeProjects(initial: unknown[] = []) {
-  const project = { _id: "proj1", slug: "marca-x", title: { "pt-BR": "Marca X" }, published: false, blocks: initial as { id: string; type: string; visible: boolean; fields: Record<string, unknown> }[] };
+  const project = { _id: "kx75jqxc9tqzwjqrvp5s1a0kad8gvwq6", slug: "marca-x", title: { "pt-BR": "Marca X" }, published: false, blocks: initial as { id: string; type: string; visible: boolean; fields: Record<string, unknown> }[] };
   const writes: { path: string; args: Record<string, unknown> }[] = [];
   const validated: unknown[] = [];
   const intercept: RuntimeExtras["intercept"] = (_type, path, args) => {
@@ -190,10 +190,10 @@ describe("blocos de um case pelo MCP", () => {
     expect(prev.body.summary).toContain("o case marca-x");
     expect(client.writes()).toEqual([]);
     await call(runtime, "block_add", { project: "marca-x", block: ok, index: 0, dryRun: false });
-    expect(fake.writes[0]).toMatchObject({ path: BACKEND.upsertProjectBlock, args: { projectId: "proj1", index: 0 } });
+    expect(fake.writes[0]).toMatchObject({ path: BACKEND.upsertProjectBlock, args: { projectId: "kx75jqxc9tqzwjqrvp5s1a0kad8gvwq6", index: 0 } });
     expect(fake.project.blocks.map((b) => b.id)).toEqual(["t2", "c1"]);
 
-    const move = await call(runtime, "block_move", { project: "proj1", blockId: "c1", toIndex: 0 });
+    const move = await call(runtime, "block_move", { project: "kx75jqxc9tqzwjqrvp5s1a0kad8gvwq6", blockId: "c1", toIndex: 0 });
     expect(move.body.order).toEqual({ before: ["t2", "c1"], after: ["c1", "t2"] });
     expect(move.body.warnings).toBeUndefined();
     await call(runtime, "block_move", { project: "marca-x", blockId: "c1", toIndex: 0, dryRun: false });
@@ -210,7 +210,7 @@ describe("blocos de um case pelo MCP", () => {
     expect(rm.body.removed.id).toBe("t2");
     await call(runtime, "block_remove", { project: "marca-x", blockId: "t2", dryRun: false });
     expect(fake.project.blocks.map((b) => b.id)).toEqual(["c1"]);
-    expect(fake.writes.at(-1)).toMatchObject({ path: BACKEND.removeProjectBlock, args: { projectId: "proj1", blockId: "t2" } });
+    expect(fake.writes.at(-1)).toMatchObject({ path: BACKEND.removeProjectBlock, args: { projectId: "kx75jqxc9tqzwjqrvp5s1a0kad8gvwq6", blockId: "t2" } });
   });
 
   it("recusa hero, contato e cases no case, com mensagem clara, sem gravar", async () => {
@@ -269,13 +269,21 @@ describe("resolveProject e resolvePage: id, slug e lixeira", () => {
       },
     }) as unknown as RubricaClient;
 
+  it("slug vai direto à lista, sem passar pelo get (na produção o erro do get vem como \"Server Error\")", async () => {
+    const active = { _id: "p1", slug: "rubrica", title: {} };
+    const serverError = new RubricaError("Server Error", "server");
+    expect((await resolveProject(clientWith(() => Promise.reject(serverError), [active]), "rubrica"))._id).toBe("p1");
+  });
+
   it("só o erro de id inválido cai para o slug; outros erros sobem", async () => {
     const active = { _id: "p1", slug: "marca-x", title: {} };
     expect((await resolveProject(clientWith(() => Promise.reject(invalidId), [active]), "marca-x"))._id).toBe("p1");
+    // Com cara de id, os outros erros do get sobem.
+    const idRef = "kx75jqxc9tqzwjqrvp5s1a0kad8gvwq6";
     const forbidden = new RubricaError("Sem permissão para ler o id pedido", "forbidden");
-    await expect(resolveProject(clientWith(() => Promise.reject(forbidden), [active]), "marca-x")).rejects.toBe(forbidden);
+    await expect(resolveProject(clientWith(() => Promise.reject(forbidden), [active]), idRef)).rejects.toBe(forbidden);
     const server = new RubricaError("Falhou ao ler o ID", "server");
-    await expect(resolveProject(clientWith(() => Promise.reject(server), [active]), "marca-x")).rejects.toBe(server);
+    await expect(resolveProject(clientWith(() => Promise.reject(server), [active]), idRef)).rejects.toBe(server);
   });
 
   it("pelo slug: o ativo vence o da lixeira; só na lixeira, volta apagado (e o alvo recusa)", async () => {

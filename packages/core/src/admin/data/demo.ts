@@ -16,7 +16,7 @@ import type { BlockInstance, CollectionName, PageRecord, SiteSettings } from "..
 import { COLLECTIONS } from "../../content/types";
 import type { SiteSnapshot } from "../../data/source";
 import { defineLocales, localePrefix, type Localized } from "../../i18n";
-import { can, type Permission, type Role } from "../../convex/lib/roles";
+import { can, ROLES, type Permission, type Role } from "../../convex/lib/roles";
 import { assertValidPagePath, preparePageBlocks, validatePageBlocks } from "../../convex/lib/blocks";
 import { enabledPlugins, type PluginDefinition } from "../../plugins/contract";
 import { CORE_PLUGINS } from "../../plugins/registry";
@@ -39,6 +39,11 @@ interface DemoUser {
 }
 
 export const DEMO_CREDENTIALS = { email: "demo@rubrica.dev", password: "Demonstracao2026" };
+
+/** Mensagens do backend real no modo gatekey. */
+const GATEKEY_MANAGED = "Neste site os usuários são geridos pelo GateKey: use a gestão do GateKey no painel";
+const PASSWORD_ELSEWHERE = "Este site entra pelo GateKey: senhas são trocadas lá, não no Rubrica";
+const PASSWORD_MODE_ONLY = new Set(["users:create", "users:setRole", "users:suspend", "users:reactivate", "users:remove", "users:resetPassword", "users:changePassword"]);
 
 const TECHNICAL = ["kind", "url", "locales", "theme"];
 
@@ -78,7 +83,28 @@ export interface DemoOptions {
   plugins?: readonly PluginDefinition[];
   /** Atraso das gravações, para a interface mostrar o "salvando" (ms). */
   latency?: number;
+  /** Simula o login pelo GateKey (usuários geridos no GateKey). Padrão: login por senha. */
+  gatekey?: boolean;
 }
+
+/** Quem tem acesso no GateKey e nunca entrou no painel (modo gatekey da demonstração). */
+interface DemoGateKeyOnly {
+  gatekeyUserId: string;
+  email: string;
+  name: string | null;
+  role: Role | null;
+  suspended: boolean;
+}
+
+interface DemoInvite {
+  id: string;
+  email: string;
+  role: string;
+  expiresAt: number;
+}
+
+const GATEKEY_DEMO = { issuer: "https://auth.demo.rubrica.dev/t/demo", clientId: "rubrica-demo", accountUrl: "https://auth.demo.rubrica.dev/conta" };
+const ASSIGNABLE_ROLES = ROLES.filter((r) => r !== "root");
 
 /** Estado e funções do backend de demonstração. Exportado para os testes. */
 export function createDemoStore(options: DemoOptions) {
@@ -102,6 +128,9 @@ export function createDemoStore(options: DemoOptions) {
       { userId: "u-editor", email: "editora@rubrica.dev", name: "Editora", role: "content-editor", password: "Editora2026!x", mustChangePassword: false, createdAt: now },
     ] as DemoUser[],
     session: null as string | null,
+    /** Modo gatekey: acessos de quem nunca entrou e convites pendentes. */
+    gkOnly: [{ gatekeyUserId: "gk-lia", email: "lia@exemplo.dev", name: "Lia", role: "blog-editor", suspended: false }] as DemoGateKeyOnly[],
+    invites: [{ id: "inv-demo", email: "convidado@exemplo.dev", role: "content-editor", expiresAt: now + 7 * 86_400_000 }] as DemoInvite[],
     business: createBusinessState(now, (prefix) => newId(prefix)),
   };
 
@@ -229,11 +258,23 @@ export function createDemoStore(options: DemoOptions) {
           }
         : null,
     "users:isSetupRequired": () => false,
+    "users:authConfig": () => (options.gatekey ? { mode: "gatekey", ...GATEKEY_DEMO } : { mode: "password" }),
     "users:me": () => {
       const user = state.users.find((u) => u.userId === state.session);
-      return user ? { userId: user.userId, email: user.email, name: user.name, role: user.suspended ? null : user.role, suspended: !!user.suspended, mustChangePassword: user.mustChangePassword } : null;
+      return user
+        ? {
+            userId: user.userId,
+            email: user.email,
+            name: user.name,
+            role: user.suspended ? null : user.role,
+            suspended: !!user.suspended,
+            mustChangePassword: options.gatekey ? false : user.mustChangePassword,
+            authMode: options.gatekey ? "gatekey" : "password",
+          }
+        : null;
     },
     "users:list": () => {
+      if (options.gatekey) throw new Error(GATEKEY_MANAGED);
       require("users");
       return state.users.map((u) => ({ userId: u.userId, email: u.email, name: u.name, createdAt: u.createdAt, role: u.role, suspended: !!u.suspended, mustChangePassword: u.mustChangePassword }));
     },
@@ -299,6 +340,10 @@ export function createDemoStore(options: DemoOptions) {
     },
   };
   const mutations: Record<string, (args: Data) => unknown> = {
+    "users:ensureGateKeyAccount": () => {
+      if (!options.gatekey) throw new Error("O login pelo GateKey não está ligado neste site");
+      return actor().userId;
+    },
     "mcp:revokeConnection": (args) => {
       require("panel");
       const i = mcpConnections.findIndex((c) => c.id === args.id);
@@ -504,6 +549,86 @@ export function createDemoStore(options: DemoOptions) {
     },
   };
 
+  if (options.gatekey) Object.assign(actions, gatekeyHandlers());
+
+  /** Gestão de usuários pelo GateKey (mesmas regras e mensagens do backend). */
+  function gatekeyHandlers(): Record<string, (args: Data) => unknown> {
+    const gkId = (u: DemoUser) => `gk-${u.userId}`;
+    const rootCount = () => state.users.filter((u) => u.role === "root" && !u.suspended).length + state.gkOnly.filter((u) => u.role === "root" && !u.suspended).length;
+    const find = (id: unknown): { role: Role | null; suspended?: boolean; email: string; remove(): void } => {
+      const user = state.users.find((u) => gkId(u) === id);
+      if (user) return Object.assign(user, { remove: () => void (user.role = null as never) });
+      const only = state.gkOnly.find((u) => u.gatekeyUserId === id);
+      if (only) return Object.assign(only, { remove: () => void (state.gkOnly = state.gkOnly.filter((u) => u !== only)) });
+      throw new Error("Usuário não encontrado no GateKey");
+    };
+    const lastRoot = (u: { role: Role | null; suspended?: boolean }) => u.role === "root" && !u.suspended && rootCount() <= 1;
+    const notSelf = (id: unknown, me: DemoUser, message: string) => {
+      if (id === gkId(me)) throw new Error(message);
+    };
+    return {
+      "users:gatekeyList": () => {
+        require("users");
+        return [
+          ...state.users.filter((u) => u.role).map((u) => ({ gatekeyUserId: gkId(u), userId: u.userId, email: u.email, name: u.name, role: u.role, suspended: !!u.suspended })),
+          ...state.gkOnly.map((u) => ({ gatekeyUserId: u.gatekeyUserId, userId: null, email: u.email, name: u.name, role: u.role, suspended: u.suspended })),
+        ];
+      },
+      "users:gatekeyInvite": (args) => {
+        require("users");
+        const email = String(args.email).trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("E-mail inválido");
+        if (!ASSIGNABLE_ROLES.includes(args.role as never)) throw new Error("Papel inválido");
+        const known = state.users.find((u) => u.email === email);
+        const knownOnly = state.gkOnly.find((u) => u.email === email);
+        if (known || knownOnly) {
+          const target = known ?? knownOnly!;
+          target.role = args.role as Role;
+          return { status: "granted", gatekeyUserId: known ? gkId(known) : knownOnly!.gatekeyUserId };
+        }
+        if (state.invites.some((i) => i.email === email)) throw new Error("Já existe um convite pendente para esse e-mail");
+        const invite = { id: newId("inv"), email, role: String(args.role), expiresAt: Date.now() + 7 * 86_400_000 };
+        state.invites.push(invite);
+        return { status: "pending", inviteId: invite.id, email, role: invite.role, expiresAt: invite.expiresAt, emailSent: true };
+      },
+      "users:listInvites": () => (require("users"), state.invites.map((i) => ({ ...i }))),
+      "users:revokeInvite": (args) => {
+        require("users");
+        state.invites = state.invites.filter((i) => i.id !== args.inviteId);
+        return null;
+      },
+      "users:gatekeySetRole": (args) => {
+        const me = require("users");
+        notSelf(args.gatekeyUserId, me, "Você não pode mudar o próprio papel");
+        const user = find(args.gatekeyUserId);
+        if (lastRoot(user) && args.role !== "root") throw new Error("O site precisa de pelo menos um root");
+        user.role = args.role as Role;
+        return null;
+      },
+      "users:gatekeySuspend": (args) => {
+        const me = require("users");
+        notSelf(args.gatekeyUserId, me, "Você não pode suspender a si mesmo");
+        const user = find(args.gatekeyUserId);
+        if (lastRoot(user)) throw new Error("O site precisa de pelo menos um root");
+        user.suspended = true;
+        return null;
+      },
+      "users:gatekeyReactivate": (args) => {
+        require("users");
+        find(args.gatekeyUserId).suspended = false;
+        return null;
+      },
+      "users:gatekeyRemove": (args) => {
+        const me = require("users");
+        notSelf(args.gatekeyUserId, me, "Você não pode remover a si mesmo");
+        const user = find(args.gatekeyUserId);
+        if (lastRoot(user)) throw new Error("O site precisa de pelo menos um root");
+        user.remove();
+        return null;
+      },
+    };
+  }
+
   const host = {
     b: state.business,
     state: state as unknown as Parameters<typeof businessHandlers>[0]["state"],
@@ -546,6 +671,7 @@ export function createDemoStore(options: DemoOptions) {
   function call(table: Record<string, (args: Data) => unknown>, ref: unknown, args: unknown) {
     const full = getFunctionName(ref as never);
     const name = full.replace(/^rubrica\//, "");
+    if (options.gatekey && PASSWORD_MODE_ONLY.has(name)) throw new Error(name === "users:resetPassword" || name === "users:changePassword" ? PASSWORD_ELSEWHERE : GATEKEY_MANAGED);
     const fn = table[name];
     if (!fn) throw new Error(`Could not find public function for '${full}'`);
     return fn((args ?? {}) as Data);
@@ -579,6 +705,11 @@ export function createDemoStore(options: DemoOptions) {
       const user = state.users.find((u) => u.email === email.trim().toLowerCase() && u.password === password);
       if (!user) throw new Error("InvalidSecret");
       state.session = user.userId;
+      changed();
+    },
+    /** Modo gatekey: o "Entrar com GateKey" da demonstração entra como o usuário root. */
+    login() {
+      state.session = state.users.find((u) => u.role === "root")!.userId;
       changed();
     },
     signOut() {

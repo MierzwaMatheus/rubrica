@@ -17,7 +17,7 @@ import {
   requireRole,
 } from "./auth";
 import { emailOf, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
-import { gatekeyApi, listAll, roleOfRow, userPath, type GrantsRow, type InviteResult, type InviteRow } from "./lib/gatekeyApi";
+import { connectorAccess, gatekeyApi, listAll, roleOfRow, userPath, type ConnectorAccess, type GrantsRow, type InviteResult, type InviteRow } from "./lib/gatekeyApi";
 import { logAudit, logUserAction } from "./audit";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, ref, type Id, type MutationCtx } from "./server";
 import { vRole } from "./validators";
@@ -145,6 +145,7 @@ const refs = {
     "users",
     "actor",
   ),
+  gatekeySubOf: ref<"query", { userId: string }, string | null>("query", "users", "gatekeySubOf"),
   gatekeyLinks: ref<"query", { subs: string[] }, { sub: string; userId: Id<"users">; name: string | null }[]>("query", "users", "gatekeyLinks"),
   passwordAccountOf: ref<"query", { userId: Id<"users"> }, { accountId: string; email: string } | null>("query", "users", "passwordAccountOf"),
   afterAdminReset: ref<"mutation", { userId: Id<"users">; accountId: string; actorId: Id<"users">; email: string }, null>("mutation", "users", "afterAdminReset"),
@@ -669,6 +670,35 @@ export function usersFunctions() {
           out.push({ sub, userId: link.userId, name: user?.name ?? null });
         }
         return out;
+      },
+    }),
+
+    /** Conta do GateKey ligada a um usuário do Rubrica, ou null. */
+    gatekeySubOf: internalQuery({
+      args: { userId: v.string() },
+      handler: async (ctx, args) => {
+        const userId = ctx.db.normalizeId("users", args.userId);
+        if (!userId) return null;
+        const link = await ctx.db
+          .query("gatekeyAccounts")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .first();
+        return link?.sub ?? null;
+      },
+    }),
+
+    /**
+     * Conector de IA (`@rubrica/mcp`): o token da conexão é do próprio Convex, sem o perfil
+     * do GateKey. A cada chamada o conector confere aqui o papel atual da pessoa no GateKey
+     * (cache de 30 s). `null` no modo senha (vale o papel guardado, como sempre).
+     */
+    connectorRole: internalAction({
+      args: { userId: v.string() },
+      handler: async (ctx, { userId }): Promise<ConnectorAccess | null> => {
+        if (!isGateKeyMode()) return null;
+        const sub = await ctx.runQuery(refs.gatekeySubOf, { userId });
+        if (!sub) return { denied: "Entre no painel pelo GateKey e conecte a IA de novo" };
+        return connectorAccess(sub);
       },
     }),
 

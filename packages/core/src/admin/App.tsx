@@ -1,13 +1,14 @@
 /** Painel: login, sessão e a tela pedida, com o menu do papel e dos plugins. */
-import { Component, lazy, Suspense, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { api } from "./data/api";
-import { useAuth, useQuery } from "./data/backend";
+import { useAuth, useMutation, useQuery } from "./data/backend";
 import { errorMessage } from "./editor/model";
+import { CALLBACK_PATH } from "./lib/returnTo";
 import { RouterProvider, useRouter } from "./lib/router";
 import { Toaster } from "./lib/toast";
 import { PanelProvider } from "./panel";
 import { Layout } from "./Layout";
-import { ChangePasswordScreen, FirstAccessScreen, LoginScreen, NoRoleScreen } from "./screens/auth";
+import { ChangePasswordScreen, FirstAccessScreen, GateKeyCallback, GateKeyLoginScreen, LoginScreen, NoRoleScreen } from "./screens/auth";
 import { ScreenOutlet } from "./screens";
 
 /** Autorização de app de IA: sem o layout do painel (é a página que o app abre). */
@@ -49,20 +50,61 @@ export class ScreenBoundary extends Component<{ children: ReactNode; resetKey: s
   }
 }
 
+/** Modo gatekey: liga a conta do GateKey ao usuário do painel, uma vez, depois do login. */
+function useEnsureGateKeyAccount(enabled: boolean): { status: "idle" | "ready" | "error"; message: string } {
+  const ensure = useMutation(api.users.ensureGateKeyAccount);
+  const [state, setState] = useState<{ status: "idle" | "ready" | "error"; message: string }>({ status: "idle", message: "" });
+  useEffect(() => {
+    if (!enabled) {
+      setState({ status: "idle", message: "" });
+      return;
+    }
+    let alive = true;
+    ensure({})
+      .then(() => alive && setState({ status: "ready", message: "" }))
+      .catch((err: unknown) => alive && setState({ status: "error", message: errorMessage(err) }));
+    return () => {
+      alive = false;
+    };
+  }, [enabled, ensure]);
+  return state;
+}
+
 function Gate() {
   const auth = useAuth();
-  const setupRequired = useQuery(api.users.isSetupRequired, auth.isAuthenticated ? "skip" : {});
-  const me = useQuery(api.users.me, auth.isAuthenticated ? {} : "skip");
-  const { path } = useRouter();
+  const gatekey = auth.mode === "gatekey";
+  const setupRequired = useQuery(api.users.isSetupRequired, auth.isAuthenticated || gatekey ? "skip" : {});
+  const account = useEnsureGateKeyAccount(gatekey && auth.isAuthenticated);
+  const ready = !gatekey || account.status === "ready";
+  const me = useQuery(api.users.me, auth.isAuthenticated && ready ? {} : "skip");
+  const { path, navigate } = useRouter();
+  const strayCallback = !gatekey && path === CALLBACK_PATH;
+  useEffect(() => {
+    if (strayCallback) navigate("/admin", { replace: true, force: true });
+  }, [strayCallback, navigate]);
 
-  if (auth.isLoading) return <Loading />;
+  if (gatekey && path === CALLBACK_PATH) return <GateKeyCallback />;
+  if (auth.isLoading || strayCallback) return <Loading />;
   if (!auth.isAuthenticated) {
+    if (gatekey) return <GateKeyLoginScreen />;
     if (setupRequired === undefined) return <Loading />;
     return setupRequired ? <FirstAccessScreen /> : <LoginScreen />;
   }
-  if (me === undefined) return <Loading />;
-  if (me === null || !me.role) return <NoRoleScreen suspended={!!me?.suspended} />;
-  if (me.mustChangePassword) return <ChangePasswordScreen forced />;
+  if (gatekey && account.status === "error") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background p-4">
+        <Alert variant="destructive" className="max-w-sm flex-col">
+          <p>{account.message}</p>
+          <Button variant="outline" size="sm" onClick={() => auth.signOut()}>
+            Sair
+          </Button>
+        </Alert>
+      </main>
+    );
+  }
+  if (!ready || me === undefined) return <Loading />;
+  if (me === null || !me.role) return <NoRoleScreen suspended={!!me?.suspended} gatekey={gatekey} />;
+  if (!gatekey && me.mustChangePassword) return <ChangePasswordScreen forced />;
   const user = { ...me, role: me.role };
   if (path === CONSENT_PATH) {
     return (

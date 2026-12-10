@@ -102,10 +102,11 @@ describe("painel no modo gatekey", () => {
 describe("volta do GateKey (/admin/callback)", () => {
   it("enquanto a URL ainda tem o code, espera; depois leva à tela de origem", async () => {
     sessionStorage.setItem("rubrica:returnTo", "/admin/paginas");
-    renderApp({ auth: { sdkStatus: "loading" } }, "/admin/callback?code=abc&state=x");
+    renderApp({ auth: { sdkStatus: "unauthenticated" } }, "/admin/callback?code=abc&state=x");
     expect(screen.getByText("Entrando…")).toBeTruthy();
+    // O SDK consome o code e limpa a URL: só então a tela de volta decide.
     window.history.replaceState(null, "", "/admin/callback");
-    await waitFor(() => expect(screen.queryByText("Entrando…")).toBeNull(), { timeout: 2000 });
+    await waitFor(() => expect(window.location.pathname).toBe("/admin/paginas"), { timeout: 2000 });
   });
 
   it("sem sessão no GateKey (login silencioso sem sessão): não fica preso em Entrando…", async () => {
@@ -122,7 +123,6 @@ describe("volta do GateKey (/admin/callback)", () => {
 
   it("erro do GateKey: volta ao início com o erro na tela de entrada", async () => {
     renderApp({ auth: { sdkStatus: "unauthenticated", loginError: { message: "Sem convite", code: "access_denied" } } }, "/admin/callback?error=access_denied");
-    window.history.replaceState(null, "", "/admin/callback?error=access_denied");
     await waitFor(() => expect(window.location.pathname).toBe("/admin"));
     expect(screen.getByRole("alert").textContent).toContain("Sem convite");
   });

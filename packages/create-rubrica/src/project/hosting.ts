@@ -62,8 +62,10 @@ export interface HostingConfig {
  * núcleo (`BLOCK_FRAME_SOURCES`), a mesma que valida os endereços dos blocos. As miniaturas
  * do YouTube (`i.ytimg.com`) já cabem em `img-src https:`.
  */
-export function contentSecurityPolicy(analyticsOrigin?: string, scope: "site" | "admin" = "site"): string {
+export function contentSecurityPolicy(analyticsOrigin?: string, scope: "site" | "admin" = "site", authOrigin?: string): string {
   const extra = analyticsOrigin ? ` ${analyticsOrigin}` : "";
+  // Login pelo GateKey: o painel troca o código do login (e renova o token) por fetch na origem dele.
+  const auth = authOrigin ? ` ${authOrigin}` : "";
   const admin = scope === "admin";
   const frameAncestors = admin ? "'self'" : "'none'";
   return [
@@ -72,7 +74,7 @@ export function contentSecurityPolicy(analyticsOrigin?: string, scope: "site" | 
     `style-src 'self' 'unsafe-inline'${admin ? " https://fonts.googleapis.com" : ""}`,
     "img-src 'self' data: blob: https:",
     `font-src 'self' data:${admin ? " https://fonts.gstatic.com" : ""}`,
-    `connect-src 'self'${extra} https://*.convex.cloud wss://*.convex.cloud https://*.convex.site`,
+    `connect-src 'self'${auth}${extra} https://*.convex.cloud wss://*.convex.cloud https://*.convex.site`,
     `frame-src ${frameSources().join(" ")}`,
     `frame-ancestors ${frameAncestors}`,
     "object-src 'none'",
@@ -94,6 +96,8 @@ export const CONTENT_SECURITY_POLICY = contentSecurityPolicy();
 export interface HostingOptions {
   /** Origem do script de analytics (`https://cloud.umami.is`), liberada na CSP. */
   analyticsOrigin?: string;
+  /** Origem do GateKey (`https://auth.mmlo.app`), liberada em connect-src no modo GateKey. */
+  authOrigin?: string;
 }
 
 export function defaultHosting(options: HostingOptions = {}): HostingConfig {
@@ -112,7 +116,7 @@ export function defaultHosting(options: HostingOptions = {}): HostingConfig {
         headers: {
           ...common,
           "X-Frame-Options": "DENY",
-          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin),
+          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "site", options.authOrigin),
         },
       },
       // O painel mostra a prévia ao vivo num iframe da mesma origem (/admin/preview).
@@ -122,7 +126,7 @@ export function defaultHosting(options: HostingOptions = {}): HostingConfig {
         headers: {
           ...common,
           "X-Frame-Options": "SAMEORIGIN",
-          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "admin"),
+          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "admin", options.authOrigin),
         },
       },
       // Autorização do conector de IA: nunca dentro de iframe, nem da mesma origem (clickjacking).
@@ -131,7 +135,7 @@ export function defaultHosting(options: HostingOptions = {}): HostingConfig {
         source: "/admin/conectar*",
         headers: {
           "X-Frame-Options": "DENY",
-          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "admin").replace("frame-ancestors 'self'", "frame-ancestors 'none'"),
+          "Content-Security-Policy": contentSecurityPolicy(options.analyticsOrigin, "admin", options.authOrigin).replace("frame-ancestors 'self'", "frame-ancestors 'none'"),
         },
       },
       // Arquivos com hash no nome: nunca mudam.
@@ -144,13 +148,13 @@ export function defaultHosting(options: HostingOptions = {}): HostingConfig {
  * Troca a origem do analytics numa CSP existente (script-src e connect-src), sem mexer
  * no resto: tira a anterior (`from`) e põe a nova (`to`). Sem `to`, só tira.
  */
-export function swapCspOrigin(csp: string, from: string | undefined, to: string | undefined): string {
+export function swapCspOrigin(csp: string, from: string | undefined, to: string | undefined, directives: string[] = ["script-src", "connect-src"]): string {
   return csp
     .split(";")
     .map((part) => {
       const directive = part.trim();
       const [name, ...sources] = directive.split(/\s+/);
-      if (name !== "script-src" && name !== "connect-src") return directive;
+      if (!name || !directives.includes(name)) return directive;
       const kept = sources.filter((s) => s !== from && s !== to);
       if (to) kept.splice(name === "script-src" ? kept.length : Math.min(1, kept.length), 0, to);
       return [name, ...kept].join(" ");
@@ -164,18 +168,18 @@ export function swapCspOrigin(csp: string, from: string | undefined, to: string 
  * (`vercel.json` e `public/_headers`), preservando o que a pessoa mudou neles. Devolve
  * só os arquivos que mudaram.
  */
-export function patchHostingCsp(files: Record<string, string | undefined>, from: string | undefined, to: string | undefined): Record<string, string> {
+export function patchHostingCsp(files: Record<string, string | undefined>, from: string | undefined, to: string | undefined, directives?: string[]): Record<string, string> {
   const out: Record<string, string> = {};
   const vercel = files["vercel.json"];
   if (vercel) {
     const json = JSON.parse(vercel) as { headers?: { source: string; headers: { key: string; value: string }[] }[] };
-    for (const rule of json.headers ?? []) for (const h of rule.headers) if (h.key.toLowerCase() === "content-security-policy") h.value = swapCspOrigin(h.value, from, to);
+    for (const rule of json.headers ?? []) for (const h of rule.headers) if (h.key.toLowerCase() === "content-security-policy") h.value = swapCspOrigin(h.value, from, to, directives);
     const next = `${JSON.stringify(json, null, 2)}\n`;
     if (next !== vercel) out["vercel.json"] = next;
   }
   const headers = files["public/_headers"];
   if (headers) {
-    const next = headers.replace(/^(\s*Content-Security-Policy:\s*)(.*)$/gim, (_m, key: string, value: string) => `${key}${swapCspOrigin(value, from, to)}`);
+    const next = headers.replace(/^(\s*Content-Security-Policy:\s*)(.*)$/gim, (_m, key: string, value: string) => `${key}${swapCspOrigin(value, from, to, directives)}`);
     if (next !== headers) out["public/_headers"] = next;
   }
   return out;

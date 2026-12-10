@@ -200,6 +200,16 @@ export function settingsFromState(state: RubricaState): SiteSettings & { appeara
 }
 
 /** Origem do script de analytics do projeto (para a CSP), se houver. */
+/** Origem do GateKey (`https://auth.mmlo.app`) no modo GateKey; vai para o connect-src da CSP. */
+export function authOrigin(state: Pick<RubricaState, "auth">): string | undefined {
+  if (state.auth?.mode !== "gatekey") return undefined;
+  try {
+    return new URL(state.auth.issuer).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export function analyticsOrigin(state: Pick<RubricaState, "analytics">): string | undefined {
   try {
     return state.analytics?.script ? new URL(state.analytics.script).origin : undefined;

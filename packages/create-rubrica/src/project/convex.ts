@@ -7,6 +7,7 @@
  * O conjunto canônico é o `apps/demo/convex/` do monorepo (um teste compara).
  */
 import { CORE_MODULES } from "../core-manifest.js";
+import { AUTH_CONFIG_SOURCE } from "./auth.js";
 
 export const GENERATED_HEADER = "// Gerado pelo Rubrica (@rubrica/core). Não edite: atualize o pacote.";
 
@@ -105,15 +106,7 @@ export function themeSource(data: ThemeData): string {
 
 /** Criados uma vez; o projeto pode mudar (tabelas próprias no schema, por exemplo). */
 const OWNED_ROOT: Record<string, string> = {
-  "convex/auth.config.ts": `export default {
-  providers: [
-    {
-      domain: process.env.CONVEX_SITE_URL,
-      applicationID: "convex",
-    },
-  ],
-};
-`,
+  "convex/auth.config.ts": AUTH_CONFIG_SOURCE,
   "convex/schema.ts": `import { defineSchema } from "convex/server";
 import { authTables } from "@convex-dev/auth/server";
 import { rubricaTables } from "@rubrica/core/convex/schema";

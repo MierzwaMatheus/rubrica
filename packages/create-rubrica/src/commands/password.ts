@@ -8,7 +8,7 @@ import { readEnvLocal } from "../utils/env.js";
 import { errorOutput, type Runner } from "../utils/exec.js";
 import { normalizeEmail, validateEmail } from "../utils/normalize.js";
 import { validatePassword } from "../utils/password.js";
-import { findProjectDir, readState } from "../state.js";
+import { authOf, findProjectDir, readState } from "../state.js";
 import { ask, askSecret, Cancelled, choose, log, outro } from "../ui.js";
 import { runScript } from "../utils/packageManager.js";
 import { projectPackageManager } from "../utils/fs.js";
@@ -16,6 +16,12 @@ import { projectPackageManager } from "../utils/fs.js";
 export async function runPassword(deps: { cwd: string; runner?: Runner }): Promise<void> {
   const projectDir = findProjectDir(deps.cwd);
   const state = readState(projectDir);
+  const auth = authOf(state);
+  if (auth.mode === "gatekey") {
+    const account = `${new URL(auth.issuer).origin}/conta`;
+    outro(`Este site entra pelo GateKey: as senhas são geridas lá, não no Rubrica.\n\n  Troca de senha, 2º fator e recuperação: ${account}\n  Quem administra a equipe: painel do site (Usuários) ou o GateKey.`);
+    return;
+  }
   if (!readEnvLocal(projectDir).CONVEX_DEPLOYMENT) {
     throw new Cancelled("Este projeto ainda não está ligado ao Convex, então ainda não tem painel. Rode npx create-rubrica setup primeiro.");
   }

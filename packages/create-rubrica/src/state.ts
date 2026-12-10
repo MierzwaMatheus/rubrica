@@ -41,6 +41,12 @@ export interface EjectedComponent {
   componente: string;
 }
 
+/**
+ * Como a pessoa entra no painel. Sem a chave `auth`, vale a senha. No GateKey o arquivo guarda
+ * só o endereço e o id do app: o segredo de servidor fica nas variáveis do Convex, nunca aqui.
+ */
+export type AuthState = { mode: "senha" } | { mode: "gatekey"; issuer: string; clientId: string };
+
 export interface RubricaState {
   /** Formato do arquivo. A v1 não tinha este campo. */
   rubrica: 2;
@@ -61,6 +67,8 @@ export interface RubricaState {
     fonteMono?: string;
   };
   plugins: Record<string, boolean>;
+  /** Login do painel (padrão: senha). */
+  auth?: AuthState;
   ejetados?: Record<string, EjectedComponent>;
   producao?: { convexUrl?: string; siteUrl?: string };
   telemetria?: { projeto?: string; ativa?: boolean };
@@ -96,6 +104,45 @@ export function readRawState(projectDir: string): Record<string, unknown> {
 /** É um projeto da v1 (sem `rubrica: 2`)? */
 export function isV1State(raw: Record<string, unknown>): boolean {
   return raw.rubrica !== 2 && typeof raw.layout === "string";
+}
+
+/** Login do painel do projeto (senha quando o arquivo não diz). */
+export function authOf(state: Pick<RubricaState, "auth">): AuthState {
+  return state.auth ?? { mode: "senha" };
+}
+
+/** Endereço do GateKey aceito: https, ou http só em localhost (desenvolvimento). */
+export function validateIssuer(value: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return `Endereço inválido: "${value}". Use algo como https://auth.exemplo.com/t/meu-tenant.`;
+  }
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return "O endereço do GateKey precisa começar com https:// (http só em localhost).";
+  return undefined;
+}
+
+/** Problemas da chave `auth` do rubrica.json (lista vazia: válida ou ausente). */
+export function validateAuth(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return ['"auth" precisa ser um objeto, como {"mode":"senha"}.'];
+  const auth = value as Record<string, unknown>;
+  const problems: string[] = [];
+  const allowed = auth.mode === "gatekey" ? ["mode", "issuer", "clientId"] : ["mode"];
+  for (const key of Object.keys(auth)) {
+    if (!allowed.includes(key)) problems.push(`"auth.${key}" não é aceito${/secret|segredo/i.test(key) ? " (o segredo fica no Convex, nunca no rubrica.json)" : ""}.`);
+  }
+  if (auth.mode === "senha") return problems;
+  if (auth.mode !== "gatekey") return [...problems, `"auth.mode" precisa ser "senha" ou "gatekey" (veio ${JSON.stringify(auth.mode)}).`];
+  if (typeof auth.issuer !== "string" || !auth.issuer) problems.push('"auth.issuer" é obrigatório no modo gatekey.');
+  else {
+    const bad = validateIssuer(auth.issuer);
+    if (bad) problems.push(`"auth.issuer": ${bad}`);
+  }
+  if (typeof auth.clientId !== "string" || !auth.clientId.trim() || /\s/.test(auth.clientId)) problems.push('"auth.clientId" é obrigatório no modo gatekey (sem espaços).');
+  return problems;
 }
 
 export function readState(projectDir: string): RubricaState {

@@ -59,6 +59,19 @@ npx convex env set NAME value --prod     # in the production database
 | `OPENROUTER_RESUME_MODELS` | Optional. The three models for the résumé per job |
 | `MCP_CONSENT_URL` | Optional. Address of the page where a person authorizes an AI app (AI connector plugin). Defaults to `SITE_URL` + `/admin/conectar`; change it only to test on your computer (`http://localhost:4321/admin/conectar`, in the development database) |
 
+### Sign-in with GateKey
+
+Only when the panel signs in through [GateKey](./login-gatekey.en.md). Without `RUBRICA_AUTH`, password sign-in applies and none of the others is read. `setup` and `config --auth gatekey` write them; `publicar` carries them to production. If you change any, publish the backend again (`npx convex dev --once`): `convex/auth.config.ts` is read on publish.
+
+| Variable | What for |
+|---|---|
+| `RUBRICA_AUTH` | `gatekey` turns GateKey sign-in on. Empty or `password`: password sign-in (the default) |
+| `GATEKEY_ISSUER` | Required in gatekey mode. The GateKey address, equal to the tokens' `iss` (e.g. `https://auth.mmlo.app/t/mmlo`) |
+| `GATEKEY_CLIENT_ID` | Required in gatekey mode. The site's app id in GateKey |
+| `GATEKEY_SERVER_SECRET` | **Secret.** The app's server credential: without it, the Users screen and the AI connector cannot talk to GateKey. Convex only, never in a file |
+| `GATEKEY_JWKS_URL` | Optional. Where Convex reads the public keys, if not `<issuer>/jwks` (flag `--gatekey-jwks-url`) |
+| `GATEKEY_SERVER_BASE` | Optional. Base for server-to-server calls (`/token` and `/api/v1`), if not the `issuer` (flag `--gatekey-server-base`) |
+
 ### Payments (Asaas)
 
 | Variable | What for |

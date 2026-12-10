@@ -12,8 +12,8 @@ export const HELP = `Rubrica ${CLI_VERSION}
 Uso: npx create-rubrica@latest <comando> [opções]   (no projeto: npx rubrica <comando>)
 
   create <pasta>        cria um site (--tipo pessoal|empresa --tema <id>; --help lista as opções)
-  setup                 liga o Convex, cria o root e o conteúdo inicial, integrações
-  config                troca identidade, tipo, tema, cores, idiomas ou plugins
+  setup                 liga o Convex, cria o root e o conteúdo inicial, integrações (--auth gatekey liga o login pelo GateKey)
+  config                troca identidade, tipo, tema, cores, idiomas, plugins ou o login (--auth senha|gatekey)
   publicar              põe o site no ar na Vercel (ou publica de novo)
   senha                 troca a senha do painel e libera o login bloqueado
   update                atualiza o @rubrica/core e o tema (--dry-run mostra o plano; --yes aplica)
@@ -58,7 +58,7 @@ export async function runCli(rawArgv: string[], cwd: string): Promise<void> {
       }
       case "setup": {
         const { runSetup } = await import("./commands/setup.js");
-        await runSetup({ cwd });
+        await runSetup({ cwd, argv: rest });
         break;
       }
       case "config": {

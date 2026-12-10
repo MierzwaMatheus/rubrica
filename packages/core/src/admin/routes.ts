@@ -57,6 +57,8 @@ export const CORE_SCREENS: AdminScreenDef[] = [
   screen("/plugins", "Plugins", "puzzle", "settings", "Administração"),
   screen("/usuarios", "Usuários", "user-cog", "users", "Administração"),
   screen("/conta", "Minha conta", "key-round", "panel", "Administração", { hidden: true }),
+  // Volta do login pelo GateKey (modo gatekey): página estática, tratada no App.tsx.
+  screen("/callback", "Entrando", "key-round", "panel", "Administração", { hidden: true }),
   // Autorizar um app de IA (conector online): página própria, fora do layout (App.tsx).
   screen("/conectar", "Autorizar app de IA", "plug", "panel", "Administração", { hidden: true }),
 ];

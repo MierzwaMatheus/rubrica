@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { fixtureSource } from "../../src/data/source";
 import { createDemoBackend } from "../../src/admin/data/demo";
 
-const fixtures = fileURLToPath(new URL("../../../../apps/demo/fixtures/pessoal", import.meta.url));
+const fixtures = resolve(import.meta.dirname, "../../../../apps/demo/fixtures/pessoal");
 
 describe("backend de demonstração: ganchos de login", () => {
   it("modo gatekey: botão do GateKey entra como root e sair volta ao login", async () => {

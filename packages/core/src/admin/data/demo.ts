@@ -772,9 +772,28 @@ export function createDemoBackend(options: DemoOptions): { backend: Backend; sto
     },
     useAuth() {
       useVersion();
+      const authenticated = store.state.session !== null;
+      if (options.gatekey) {
+        return {
+          isLoading: false,
+          isAuthenticated: authenticated,
+          mode: "gatekey",
+          accountUrl: GATEKEY_DEMO.accountUrl,
+          sdkStatus: authenticated ? "authenticated" : "unauthenticated",
+          async signIn() {},
+          async login() {
+            await wait();
+            store.login();
+          },
+          async signOut() {
+            store.signOut();
+          },
+        };
+      }
       return {
         isLoading: false,
-        isAuthenticated: store.state.session !== null,
+        isAuthenticated: authenticated,
+        mode: "password",
         async signIn(email, password) {
           await wait();
           store.signIn(email, password);

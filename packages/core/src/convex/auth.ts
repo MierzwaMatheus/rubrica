@@ -10,7 +10,7 @@
  */
 import { convexAuth, getAuthUserId } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
-import { getAccessFromIdentity, isTokenRevoked } from "@gatekey/convex/server";
+import { getAccessFromIdentity, isTokenRevoked } from "../vendor/gatekey/convex/server";
 import { isGateKeyIdentity, isGateKeyMode, roleFromIdentity, type Env, type IdentityLike } from "./lib/gatekey";
 import { isRole, PERMISSIONS, type Permission, type Role } from "./lib/roles";
 import { ref, type ActionCtx, type Doc, type Id, type ReaderCtx } from "./server";

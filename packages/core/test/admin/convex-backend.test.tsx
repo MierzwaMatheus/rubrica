@@ -32,13 +32,13 @@ vi.mock("@convex-dev/auth/react", () => ({
   ConvexAuthProvider: ({ children }: { children: ReactNode }) => ((state.authProvider += 1), (<>{children}</>)),
   useAuthActions: () => ({ signIn: vi.fn(), signOut: vi.fn() }),
 }));
-vi.mock("@gatekey/react", () => ({
+vi.mock("../../src/vendor/gatekey/react/index", () => ({
   GateKeyProvider: ({ children, ...props }: { children: ReactNode } & Record<string, unknown>) => ((state.providerProps = props), (<>{children}</>)),
   createSessionStorageRefreshStore: (key: string) => ((state.storeKey = key), { key }),
   useGateKey: () => state.gk,
   describeGateKeyError: (e: Error) => ({ message: `amigável: ${e.message}`, code: "x" }),
 }));
-vi.mock("@gatekey/convex/react", () => ({
+vi.mock("../../src/vendor/gatekey/convex/react", () => ({
   useConvexAuthFromGateKey: () => ({ isLoading: false, isAuthenticated: false, fetchAccessToken: async () => null }),
   GateKeyAccessBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

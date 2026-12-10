@@ -7,7 +7,7 @@
  * logout do app no GateKey. No modo senha a rota responde 404.
  */
 import type { HttpRouter } from "convex/server";
-import { GateKeyLogoutTokenError, verifyLogoutToken } from "@gatekey/convex/server";
+import { GateKeyLogoutTokenError, verifyLogoutToken } from "../vendor/gatekey/convex/server";
 import { gatekeyConfig, isGateKeyMode } from "./lib/gatekey";
 import { httpAction, ref, type ActionCtx } from "./server";
 

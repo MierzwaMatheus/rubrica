@@ -7,8 +7,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ConvexProviderWithAuth, ConvexReactClient, useAction, useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { ConvexAuthProvider, useAuthActions } from "@convex-dev/auth/react";
-import { useConvexAuthFromGateKey, GateKeyAccessBoundary } from "@gatekey/convex/react";
-import { createSessionStorageRefreshStore, describeGateKeyError, GateKeyProvider, useGateKey } from "@gatekey/react";
+import { useConvexAuthFromGateKey, GateKeyAccessBoundary } from "../../vendor/gatekey/convex/react";
+import { createSessionStorageRefreshStore, describeGateKeyError, GateKeyProvider, useGateKey } from "../../vendor/gatekey/react/index";
 import { api, type AuthConfig } from "./api";
 import { BackendContext, type Backend } from "./backend";
 import { errorMessage } from "../editor/model";

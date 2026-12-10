@@ -12,7 +12,7 @@
  *
  * Arquivo sem Convex no caminho de execução: o `auth.config.ts` do projeto importa daqui.
  */
-import { gateKeyAuthProvider, getAccessFromIdentity, type GateKeyCustomJwtProvider } from "@gatekey/convex/server";
+import { gateKeyAuthProvider, getAccessFromIdentity, type GateKeyCustomJwtProvider } from "../../vendor/gatekey/convex/server";
 import { isRole, type Role } from "./roles";
 
 export type Env = Record<string, string | undefined>;

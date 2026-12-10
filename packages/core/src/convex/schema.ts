@@ -166,6 +166,23 @@ export const rubricaTables = {
     .index("by_key", ["key"])
     .index("by_expiresAt", ["expiresAt"]),
 
+  // ── Login pelo GateKey (modo opcional, `RUBRICA_AUTH=gatekey`) ────────
+  /** Conta do GateKey (`sub`) ligada a um usuário do Rubrica (o dos registros e do histórico). */
+  gatekeyAccounts: defineTable({
+    sub: v.string(),
+    userId: v.id("users"),
+    linkedAt: v.number(),
+  })
+    .index("by_sub", ["sub"])
+    .index("by_user", ["userId"]),
+
+  /** Back-channel logout: o maior `gv` avisado por pessoa; token com `gv` menor é recusado. */
+  gatekeyRevocations: defineTable({
+    sub: v.string(),
+    gv: v.number(),
+    revokedAt: v.number(),
+  }).index("by_sub", ["sub"]),
+
   // ── Linha de empresa: contatos, depoimentos enviados, LGPD, publicação ──
   ...businessTables,
   // ── Comercial (propostas, contratos, pagamentos, currículos com IA) ─────

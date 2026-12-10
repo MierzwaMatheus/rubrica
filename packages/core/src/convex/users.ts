@@ -4,7 +4,19 @@
 import { v } from "convex/values";
 import { componentsGeneric } from "convex/server";
 import { createAccount, getAuthUserId, modifyAccountCredentials } from "@convex-dev/auth/server";
-import { actionUserId, activeRole, getRoleDoc, MUST_CHANGE_PASSWORD, normalizeEmail, requireRole } from "./auth";
+import {
+  actionUserId,
+  activeRole,
+  assertNotRevoked,
+  assertPasswordMode,
+  currentSession,
+  gatekeyLinkOf,
+  getRoleDoc,
+  MUST_CHANGE_PASSWORD,
+  normalizeEmail,
+  requireRole,
+} from "./auth";
+import { emailOf, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
 import { logAudit, logUserAction } from "./audit";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, ref, type Id, type MutationCtx } from "./server";
 import { vRole } from "./validators";
@@ -102,6 +114,29 @@ async function upsertRole(
   else await ctx.db.insert("userRoles", { userId, role, createdAt: Date.now(), ...extra });
 }
 
+/** Usuário pelo e-mail sem diferenciar maiúsculas (os da v1 podem ter vindo sem normalizar). */
+async function findUserByEmail(ctx: MutationCtx, email: string): Promise<Id<"users"> | null> {
+  const exact = await ctx.db
+    .query("users")
+    .withIndex("email", (q) => q.eq("email", email))
+    .first();
+  if (exact) return exact._id;
+  for await (const user of ctx.db.query("users")) {
+    if (user.email?.trim().toLowerCase() === email) return user._id;
+  }
+  return null;
+}
+
+/** Nome e e-mail do perfil do GateKey no usuário do Rubrica. */
+async function syncProfile(ctx: MutationCtx, userId: Id<"users">, email: string | null, name: string | undefined): Promise<void> {
+  const user = await ctx.db.get(userId);
+  if (!user) return;
+  const patch: { email?: string; name?: string } = {};
+  if (email && email !== user.email) patch.email = email;
+  if (name && name !== user.name) patch.name = name;
+  if (Object.keys(patch).length > 0) await ctx.db.patch(userId, patch);
+}
+
 const refs = {
   actor: ref<"query", Record<string, never>, { userId: Id<"users">; email: string | null; role: Role | null; mustChangePassword: boolean }>("query", "users", "actor"),
   passwordAccountOf: ref<"query", { userId: Id<"users"> }, { accountId: string; email: string } | null>("query", "users", "passwordAccountOf"),
@@ -125,15 +160,33 @@ export function usersFunctions() {
     isSetupRequired: query({
       args: {},
       handler: async (ctx) => {
+        // No modo gatekey o root é quem tem o perfil root no GateKey: não há setup.
+        if (isGateKeyMode()) return false;
         const root = await ctx.db.query("userRoles").withIndex("by_role", (q) => q.eq("role", "root")).first();
         return root === null;
       },
     }),
 
-    /** Usuário logado, com papel. `null` se não logado. */
+    /**
+     * Usuário logado, com papel e o modo de login (`authMode`, para o painel escolher o
+     * fluxo). `null` se não logado; no modo gatekey, também antes do `ensureGateKeyAccount`.
+     */
     me: query({
       args: {},
       handler: async (ctx) => {
+        if (isGateKeyMode()) {
+          const session = await currentSession(ctx);
+          if (!session) return null;
+          return {
+            userId: session.userId,
+            email: session.user.email ?? null,
+            name: session.user.name ?? null,
+            role: session.role ?? null,
+            suspended: false,
+            mustChangePassword: false,
+            authMode: "gatekey" as const,
+          };
+        }
         const userId = await getAuthUserId(ctx);
         if (!userId) return null;
         const user = await ctx.db.get(userId);
@@ -146,7 +199,53 @@ export function usersFunctions() {
           role: activeRole(doc),
           suspended: doc?.suspendedAt !== undefined,
           mustChangePassword: doc?.mustChangePassword ?? false,
+          authMode: "password" as const,
         };
+      },
+    }),
+
+    /**
+     * Modo gatekey: chamada pelo painel logo depois do login. Liga a conta do GateKey
+     * (`sub`) ao usuário do Rubrica: o já ligado; senão o de mesmo e-mail verificado (sem
+     * diferenciar maiúsculas), para quem veio do login por senha manter registros e
+     * histórico; senão um usuário novo. Atualiza nome e e-mail. Idempotente.
+     */
+    ensureGateKeyAccount: mutation({
+      args: {},
+      handler: async (ctx): Promise<Id<"users">> => {
+        if (!isGateKeyMode()) throw new Error("O login pelo GateKey não está ligado neste site");
+        const identity = (await ctx.auth.getUserIdentity()) as IdentityLike | null;
+        if (!identity || !isGateKeyIdentity(identity)) throw new Error("Não autenticado");
+        await assertNotRevoked(ctx, identity);
+        const email = emailOf(identity);
+        const name = nameOf(identity);
+        const link = await gatekeyLinkOf(ctx, identity.subject);
+        if (link) {
+          await syncProfile(ctx, link.userId, email, name);
+          return link.userId;
+        }
+        if (!email) throw new Error("O GateKey não enviou o e-mail verificado da conta");
+        const existing = await findUserByEmail(ctx, email);
+        if (existing) {
+          const other = await ctx.db
+            .query("gatekeyAccounts")
+            .withIndex("by_user", (q) => q.eq("userId", existing))
+            .first();
+          if (other) throw new Error("Este e-mail já está ligado a outra conta do GateKey");
+        }
+        const userId = existing ?? (await ctx.db.insert("users", { email, ...(name ? { name } : {}) }));
+        await ctx.db.insert("gatekeyAccounts", { sub: identity.subject, userId, linkedAt: Date.now() });
+        await syncProfile(ctx, userId, email, name);
+        await logAudit(ctx, {
+          eventType: existing ? "user.gatekey_linked" : "user.gatekey_created",
+          actorType: "user",
+          actorId: userId,
+          targetType: "user",
+          targetId: userId,
+          metadata: { email },
+          success: true,
+        });
+        return userId;
       },
     }),
 
@@ -287,6 +386,7 @@ export function usersFunctions() {
     resetPassword: action({
       args: { userId: v.id("users") },
       handler: async (ctx, args): Promise<{ tempPassword: string; email: string }> => {
+        assertPasswordMode();
         await actionUserId(ctx);
         const actor = await ctx.runQuery(refs.actor, {});
         if (actor.role !== "root") throw new Error("Sem permissão para esta ação");
@@ -306,6 +406,7 @@ export function usersFunctions() {
     changePassword: action({
       args: { newPassword: v.string() },
       handler: async (ctx, args) => {
+        assertPasswordMode();
         await actionUserId(ctx);
         const actor = await ctx.runQuery(refs.actor, {});
         if (!actor.email) throw new Error("Usuário sem e-mail");
@@ -323,6 +424,11 @@ export function usersFunctions() {
     actor: internalQuery({
       args: {},
       handler: async (ctx) => {
+        if (isGateKeyMode()) {
+          const session = await currentSession(ctx);
+          if (!session) throw new Error("Não autenticado");
+          return { userId: session.userId, email: session.user.email ?? null, role: session.role ?? null, mustChangePassword: false };
+        }
         const userId = await getAuthUserId(ctx);
         if (!userId) throw new Error("Não autenticado");
         const user = await ctx.db.get(userId);
@@ -353,6 +459,7 @@ export function usersFunctions() {
     setupRoot: internalAction({
       args: { email: v.string(), password: v.string(), name: v.optional(v.string()) },
       handler: async (ctx, args): Promise<{ userId: Id<"users"> }> => {
+        assertPasswordMode();
         if (!(await ctx.runQuery(refs.isSetupRequired, {}))) throw new Error("Já existe um usuário root");
         assertStrongPassword(args.password);
         const email = normalizeEmail(args.email);
@@ -365,6 +472,21 @@ export function usersFunctions() {
         await ctx.runMutation(refs.assignRoleInternal, { userId, role: "root" });
         await ctx.runMutation(refs.logFromAction, { eventType: "user.root_created", targetType: "user", targetId: userId, metadata: { via: "setup" }, success: true });
         return { userId };
+      },
+    }),
+
+    /** Back-channel logout do GateKey (`POST /gatekey/logout`): guarda o maior `gv` avisado. */
+    recordGateKeyRevocation: internalMutation({
+      args: { sub: v.string(), gv: v.number() },
+      handler: async (ctx, { sub, gv }) => {
+        const row = await ctx.db
+          .query("gatekeyRevocations")
+          .withIndex("by_sub", (q) => q.eq("sub", sub))
+          .unique();
+        if (!row) await ctx.db.insert("gatekeyRevocations", { sub, gv, revokedAt: Date.now() });
+        else if (gv > row.gv) await ctx.db.patch(row._id, { gv, revokedAt: Date.now() });
+        // gv menor ou igual: aviso repetido ou fora de ordem, nada muda.
+        return null;
       },
     }),
 
@@ -418,6 +540,7 @@ export function usersFunctions() {
     resetPasswordInternal: internalAction({
       args: { email: v.string(), password: v.string() },
       handler: async (ctx, args): Promise<{ email: string }> => {
+        assertPasswordMode();
         const email = normalizeEmail(args.email);
         assertStrongPassword(args.password);
         const account = await ctx.runQuery(refs.findPasswordAccount, { email });

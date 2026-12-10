@@ -21,7 +21,7 @@ import { normalizeLocales } from "../locales.js";
 import { pluginOptions, pluginsRecord, unknownPlugins } from "../plugins.js";
 import { MARK, replaceSection, themeSection } from "../project/files.js";
 import { patchHostingCsp } from "../project/hosting.js";
-import { analyticsOrigin, authOf, findProjectDir, readState, settingsFromState, writeState, type AuthState, type RubricaState } from "../state.js";
+import { analyticsOrigin, authOf, authOrigin, findProjectDir, readState, settingsFromState, writeState, type AuthState, type RubricaState } from "../state.js";
 import { applyAuthEnv, askAuthRequest, AUTH_ARGS, authRequestFromArgs, ensureAuthConfigFile, hasServerSecret, resolveAuthChoice, showGatekeyGuide, type AuthChoice } from "./auth-choice.js";
 import { normalizeIssuer } from "../project/auth.js";
 import { COLOR_MODES, getTheme, initialFonts, resolveTheme, SCHEME_IDS, SCHEME_OPTIONS, THEMES, themePackage, type ColorMode } from "../themes.js";
@@ -309,6 +309,19 @@ export async function runConfig(argv: string[], deps: { cwd: string; runner?: Ru
     const files = Object.keys(changed);
     if (files.length) log.success(`CSP ${result.cspOrigin.to ? `liberando ${result.cspOrigin.to}` : "sem a origem do analytics"} em ${files.join(" e ")}. Vale no site no ar depois do próximo publicar.`);
     else log.warn("Não achei a CSP no vercel.json nem no public/_headers: libere a origem do analytics em script-src e connect-src à mão.");
+  }
+  if (change.auth) {
+    // Login pelo GateKey: o painel troca o código do login por fetch na origem dele (connect-src).
+    const from = authOrigin(current);
+    const to = authOrigin(result.state);
+    if (from !== to) {
+      const read = (f: string) => (existsSync(join(projectDir, f)) ? readFileSync(join(projectDir, f), "utf-8") : undefined);
+      const changed = patchHostingCsp({ "vercel.json": read("vercel.json"), "public/_headers": read("public/_headers") }, from, to, ["connect-src"]);
+      for (const [file, content] of Object.entries(changed)) writeFileSync(join(projectDir, file), content);
+      const files = Object.keys(changed);
+      if (files.length) log.success(`CSP ${to ? `liberando ${to}` : `sem ${from}`} em ${files.join(" e ")}. Vale no site no ar depois do próximo publicar.`);
+      else if (to) log.warn(`Não achei a CSP no vercel.json nem no public/_headers: libere ${to} em connect-src à mão, senão o login do painel falha.`);
+    }
   }
   if (result.themeSwap) {
     swapThemeInFiles(projectDir, result.state, result.themeSwap);

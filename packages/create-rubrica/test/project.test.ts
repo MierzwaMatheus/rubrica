@@ -175,6 +175,19 @@ describe("CSP do analytics", () => {
     expect(swapCspOrigin(added, umami, undefined)).toBe(custom);
   });
 
+  it("login pelo GateKey: a origem do GateKey entra só em connect-src (o painel troca o código do login por fetch)", () => {
+    const gk = "https://auth.mmlo.app";
+    const csp = contentSecurityPolicy(undefined, "admin", gk);
+    expect(csp).toContain(`connect-src 'self' ${gk} `);
+    expect(csp).not.toMatch(new RegExp(`script-src[^;]*${gk}`));
+    const added = swapCspOrigin(contentSecurityPolicy(), undefined, gk, ["connect-src"]);
+    expect(added).toContain(`connect-src 'self' ${gk} `);
+    expect(added).not.toMatch(new RegExp(`script-src[^;]*${gk}`));
+    expect(swapCspOrigin(added, gk, undefined, ["connect-src"])).toBe(contentSecurityPolicy());
+    const files = hostingFiles(defaultHosting({ authOrigin: gk }));
+    expect(files["vercel.json"]).toContain(`connect-src 'self' ${gk} `);
+  });
+
   it("aplica nos arquivos do projeto e preserva o que a pessoa mudou", () => {
     const files = hostingFiles();
     const vercel = JSON.parse(files["vercel.json"]!);

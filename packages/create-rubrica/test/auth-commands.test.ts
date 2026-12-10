@@ -36,6 +36,7 @@ vi.mock("../src/ui", async (orig) => {
 
 const { runSetup } = await import("../src/commands/setup");
 const { runConfig, applyConfigChange } = await import("../src/commands/config");
+const { hostingFiles } = await import("../src/project/hosting");
 const { runPassword } = await import("../src/commands/password");
 const { runPublish } = await import("../src/commands/publish");
 
@@ -214,6 +215,18 @@ describe("config --auth", () => {
     // O roteiro do GateKey aparece, sem segredo.
     expect(h.notes.join("\n")).toContain("https://ana.dev/admin/callback");
     expect(h.notes.join("\n")).not.toContain(SECRET);
+  });
+
+  it("libera a origem do GateKey no connect-src da CSP (vercel.json e _headers) e tira ao voltar para a senha", async () => {
+    const dir = project(sampleState(), AUTH_CONFIG_SOURCE);
+    const hosting = hostingFiles();
+    mkdirSync(join(dir, "public"), { recursive: true });
+    writeFileSync(join(dir, "vercel.json"), hosting["vercel.json"]!);
+    writeFileSync(join(dir, "public/_headers"), hosting["public/_headers"]!);
+    await runConfig(GK_FLAGS, { cwd: dir, runner: backend().runner, readStdin: stdin });
+    for (const f of ["vercel.json", "public/_headers"]) expect(readFileSync(join(dir, f), "utf-8"), f).toContain("connect-src 'self' https://auth.mmlo.app ");
+    await runConfig(["--auth", "senha"], { cwd: dir, runner: backend().runner });
+    for (const f of ["vercel.json", "public/_headers"]) expect(readFileSync(join(dir, f), "utf-8"), f).not.toContain("auth.mmlo.app");
   });
 
   it("GateKey → senha: volta RUBRICA_AUTH e avisa que quem só entrava pelo GateKey não tem senha", async () => {

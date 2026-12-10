@@ -1,8 +1,3 @@
-export default {
-  providers: [
-    {
-      domain: process.env.CONVEX_SITE_URL,
-      applicationID: "convex",
-    },
-  ],
-};
+import { rubricaAuthProviders } from "@rubrica/core/convex/auth-config";
+
+export default { providers: rubricaAuthProviders() };

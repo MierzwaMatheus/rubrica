@@ -5,6 +5,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { adminBackend } from "virtual:rubrica/admin";
 import { BackendContext, type Backend } from "./data/backend";
+import { demoGateKeyRequested } from "./data/demo-flag";
 import { App } from "./App";
 import { Spinner } from "./ui/form";
 
@@ -20,7 +21,7 @@ function DemoBackend({ children }: { children: ReactNode }) {
     let alive = true;
     Promise.all([import("./data/demo"), import("virtual:rubrica/admin-demo")]).then(([demo, data]) => {
       if (!alive || !data.default) return;
-      const { backend, store } = demo.createDemoBackend({ snapshot: data.default });
+      const { backend, store } = demo.createDemoBackend({ snapshot: data.default, gatekey: demoGateKeyRequested() });
       // Para os testes de ponta a ponta inspecionarem o estado.
       (window as unknown as { __rubricaDemo?: unknown }).__rubricaDemo = store;
       setBackend(backend);

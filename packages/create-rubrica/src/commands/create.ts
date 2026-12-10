@@ -3,7 +3,7 @@
  * depende de `@rubrica/core` e do tema; o conteúdo inicial (páginas pela receita do
  * tema) é gravado no Convex pelo `setup`, que o create oferece rodar no fim.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { SiteKind } from "@rubrica/core";
 import { list, parseArgs } from "../utils/args.js";
@@ -175,7 +175,14 @@ export function localDependencySpecs(monorepo: string, theme: string): Dependenc
   if (!existsSync(join(themeDir, "package.json"))) throw new Error(`O tema ${theme} não existe em ${monorepo}/packages/themes.`);
   if (!existsSync(pkg("packages/mcp/package.json"))) throw new Error(`Não achei packages/mcp em ${monorepo} (o .mcp.json do projeto usa o @rubrica/mcp).`);
   if (!existsSync(pkg("packages/mcp/dist"))) log.warn(`O @rubrica/mcp do monorepo ainda não foi buildado: rode pnpm --filter @rubrica/mcp build em ${monorepo} antes de usar o MCP.`);
-  return { core: `link:${pkg("packages/core")}`, theme: `link:${themeDir}`, cli: `link:${pkg("packages/create-rubrica")}`, mcp: `link:${pkg("packages/mcp")}` };
+  const convexDir = pkg("packages/core/node_modules/convex");
+  return {
+    core: `link:${pkg("packages/core")}`,
+    theme: `link:${themeDir}`,
+    cli: `link:${pkg("packages/create-rubrica")}`,
+    mcp: `link:${pkg("packages/mcp")}`,
+    ...(existsSync(convexDir) && { convex: `link:${realpathSync(convexDir)}` }),
+  };
 }
 
 /** Grava o projeto, instala e gera o convex/ com as funções do núcleo instalado. */

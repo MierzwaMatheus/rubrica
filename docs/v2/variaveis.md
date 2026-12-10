@@ -79,3 +79,16 @@ Estas não ficam no Convex: vão nas variáveis de ambiente do **build** (Vercel
 | `PUBLIC_UMAMI_WEBSITE_ID` | Plugin `analytics`: id do site no Umami. Aceita também `VITE_UMAMI_WEBSITE_ID` e `VITE_ANALYTICS_WEBSITE_ID` |
 
 Sem o plugin ligado, ou sem script e id, nenhuma página leva o script. A origem do script precisa estar em `script-src` e `connect-src` da CSP: `npx create-rubrica config --analytics <script> --analytics-id <id>` grava as duas coisas (e atualiza o `vercel.json` e o `public/_headers`).
+
+## Login pelo GateKey
+
+Modo opcional do painel (`packages/core/src/convex/lib/gatekey.ts`). Sem `RUBRICA_AUTH=gatekey`, vale o login por senha. O `auth.config.ts` é lido na publicação: trocar estas variáveis exige publicar o Convex de novo.
+
+| Variável | Obrigatória | Para quê |
+|---|---|---|
+| `RUBRICA_AUTH` | Não | `gatekey` liga o modo. Padrão: `password` |
+| `GATEKEY_ISSUER` | No modo gatekey | Claim `iss` dos tokens (ex.: `https://auth.mmlo.app/t/mmlo`) |
+| `GATEKEY_CLIENT_ID` | No modo gatekey | App do site no GateKey (o `aud`) |
+| `GATEKEY_SERVER_SECRET` | Para gestão de usuários e conector de IA | Credencial de servidor do app. Só no Convex |
+| `GATEKEY_JWKS_URL` | Não | JWKS alcançável pelo Convex. Padrão: `<issuer>/jwks` |
+| `GATEKEY_SERVER_BASE` | Não | Base de `/token` e `/api/v1`. Padrão: o issuer |

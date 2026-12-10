@@ -4,11 +4,25 @@
 import { v } from "convex/values";
 import { componentsGeneric } from "convex/server";
 import { createAccount, getAuthUserId, modifyAccountCredentials } from "@convex-dev/auth/server";
-import { actionUserId, activeRole, getRoleDoc, MUST_CHANGE_PASSWORD, normalizeEmail, requireRole } from "./auth";
+import {
+  actionUserId,
+  activeRole,
+  assertNotRevoked,
+  assertPasswordMode,
+  currentSession,
+  gatekeyLinkOf,
+  getRoleDoc,
+  MUST_CHANGE_PASSWORD,
+  normalizeEmail,
+  requireRole,
+} from "./auth";
+import { emailOf, gatekeyConfig, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
+import { connectorAccess, gatekeyApi, listAll, roleOfRow, userPath, type ConnectorAccess, type GrantsRow, type InviteResult, type InviteRow } from "./lib/gatekeyApi";
 import { logAudit, logUserAction } from "./audit";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, ref, type Id, type MutationCtx } from "./server";
 import { vRole } from "./validators";
-import type { Role } from "./lib/roles";
+import { can, type Role } from "./lib/roles";
+import type { ActionCtx } from "./server";
 
 /** Regras de senha do painel (troca de senha e `npx create-rubrica senha`). */
 export function assertStrongPassword(password: string): void {
@@ -102,8 +116,37 @@ async function upsertRole(
   else await ctx.db.insert("userRoles", { userId, role, createdAt: Date.now(), ...extra });
 }
 
+/** Usuário pelo e-mail sem diferenciar maiúsculas (os da v1 podem ter vindo sem normalizar). */
+async function findUserByEmail(ctx: MutationCtx, email: string): Promise<Id<"users"> | null> {
+  const exact = await ctx.db
+    .query("users")
+    .withIndex("email", (q) => q.eq("email", email))
+    .first();
+  if (exact) return exact._id;
+  for await (const user of ctx.db.query("users")) {
+    if (user.email?.trim().toLowerCase() === email) return user._id;
+  }
+  return null;
+}
+
+/** Nome e e-mail do perfil do GateKey no usuário do Rubrica. */
+async function syncProfile(ctx: MutationCtx, userId: Id<"users">, email: string | null, name: string | undefined): Promise<void> {
+  const user = await ctx.db.get(userId);
+  if (!user) return;
+  const patch: { email?: string; name?: string } = {};
+  if (email && email !== user.email) patch.email = email;
+  if (name && name !== user.name) patch.name = name;
+  if (Object.keys(patch).length > 0) await ctx.db.patch(userId, patch);
+}
+
 const refs = {
-  actor: ref<"query", Record<string, never>, { userId: Id<"users">; email: string | null; role: Role | null; mustChangePassword: boolean }>("query", "users", "actor"),
+  actor: ref<"query", Record<string, never>, { userId: Id<"users">; email: string | null; role: Role | null; mustChangePassword: boolean; gatekeySub?: string | null }>(
+    "query",
+    "users",
+    "actor",
+  ),
+  gatekeySubOf: ref<"query", { userId: string }, string | null>("query", "users", "gatekeySubOf"),
+  gatekeyLinks: ref<"query", { subs: string[] }, { sub: string; userId: Id<"users">; name: string | null }[]>("query", "users", "gatekeyLinks"),
   passwordAccountOf: ref<"query", { userId: Id<"users"> }, { accountId: string; email: string } | null>("query", "users", "passwordAccountOf"),
   afterAdminReset: ref<"mutation", { userId: Id<"users">; accountId: string; actorId: Id<"users">; email: string }, null>("mutation", "users", "afterAdminReset"),
   assignRoleInternal: ref<"mutation", { userId: Id<"users">; role: Role; createdBy?: Id<"users">; mustChangePassword?: boolean }, null>(
@@ -119,21 +162,89 @@ const refs = {
   logFromAction: ref<"mutation", Record<string, unknown>, null>("mutation", "audit", "logFromAction"),
 };
 
+/** Recusa das funções de gestão do modo senha quando os usuários vivem no GateKey. */
+export const GATEKEY_MANAGED = "Neste site os usuários são geridos pelo GateKey: use a gestão do GateKey no painel";
+
+function assertNotGateKeyManaged(): void {
+  if (isGateKeyMode()) throw new Error(GATEKEY_MANAGED);
+}
+
+/** Root logado numa action do modo gatekey (gestão de usuários). */
+async function gatekeyRoot(ctx: ActionCtx): Promise<{ userId: Id<"users">; sub: string | null }> {
+  if (!isGateKeyMode()) throw new Error("O login pelo GateKey não está ligado neste site");
+  const actor = await ctx.runQuery(refs.actor, {});
+  if (!can(actor.role, "users")) throw new Error("Sem permissão para esta ação");
+  return { userId: actor.userId, sub: actor.gatekeySub ?? null };
+}
+
+/** Alvo da auditoria: o usuário do Rubrica, ou `gatekey:<id>` para quem nunca entrou. */
+async function auditTarget(ctx: ActionCtx, gatekeyUserId: string): Promise<string> {
+  const [link] = await ctx.runQuery(refs.gatekeyLinks, { subs: [gatekeyUserId] });
+  return link ? link.userId : `gatekey:${gatekeyUserId}`;
+}
+
+async function logGateKey(ctx: ActionCtx, actorId: Id<"users">, eventType: string, gatekeyUserId: string | null, metadata: Record<string, unknown>) {
+  await ctx.runMutation(refs.logFromAction, {
+    eventType,
+    actorId,
+    targetType: gatekeyUserId ? "user" : "invite",
+    ...(gatekeyUserId ? { targetId: await auditTarget(ctx, gatekeyUserId) } : {}),
+    metadata: { ...metadata, ...(gatekeyUserId ? { gatekeyUserId } : {}) },
+    success: true,
+  });
+}
+
+function assertNotSelf(sub: string | null, gatekeyUserId: string, message: string): void {
+  if (sub && sub === gatekeyUserId) throw new Error(message);
+}
+
 export function usersFunctions() {
   return {
+    /**
+     * Como entrar neste site (pública: o painel e o `rubrica mcp login` leem antes do
+     * login). No modo gatekey, só o que o navegador já vê: issuer, app e a página da conta.
+     */
+    authConfig: query({
+      args: {},
+      handler: async (): Promise<{ mode: "password" } | { mode: "gatekey"; issuer: string; clientId: string; accountUrl: string }> => {
+        if (!isGateKeyMode()) return { mode: "password" };
+        const { issuer, clientId } = gatekeyConfig();
+        const accountUrl = process.env.GATEKEY_ACCOUNT_URL?.trim() || `${new URL(issuer).origin}/conta`;
+        return { mode: "gatekey", issuer, clientId, accountUrl };
+      },
+    }),
+
     /** Sem nenhum root ainda: o painel mostra a tela de primeiro acesso (rodar o `setup`). */
     isSetupRequired: query({
       args: {},
       handler: async (ctx) => {
+        // No modo gatekey o root é quem tem o perfil root no GateKey: não há setup.
+        if (isGateKeyMode()) return false;
         const root = await ctx.db.query("userRoles").withIndex("by_role", (q) => q.eq("role", "root")).first();
         return root === null;
       },
     }),
 
-    /** Usuário logado, com papel. `null` se não logado. */
+    /**
+     * Usuário logado, com papel e o modo de login (`authMode`, para o painel escolher o
+     * fluxo). `null` se não logado; no modo gatekey, também antes do `ensureGateKeyAccount`.
+     */
     me: query({
       args: {},
       handler: async (ctx) => {
+        if (isGateKeyMode()) {
+          const session = await currentSession(ctx);
+          if (!session) return null;
+          return {
+            userId: session.userId,
+            email: session.user.email ?? null,
+            name: session.user.name ?? null,
+            role: session.role ?? null,
+            suspended: false,
+            mustChangePassword: false,
+            authMode: "gatekey" as const,
+          };
+        }
         const userId = await getAuthUserId(ctx);
         if (!userId) return null;
         const user = await ctx.db.get(userId);
@@ -146,13 +257,60 @@ export function usersFunctions() {
           role: activeRole(doc),
           suspended: doc?.suspendedAt !== undefined,
           mustChangePassword: doc?.mustChangePassword ?? false,
+          authMode: "password" as const,
         };
+      },
+    }),
+
+    /**
+     * Modo gatekey: chamada pelo painel logo depois do login. Liga a conta do GateKey
+     * (`sub`) ao usuário do Rubrica: o já ligado; senão o de mesmo e-mail verificado (sem
+     * diferenciar maiúsculas), para quem veio do login por senha manter registros e
+     * histórico; senão um usuário novo. Atualiza nome e e-mail. Idempotente.
+     */
+    ensureGateKeyAccount: mutation({
+      args: {},
+      handler: async (ctx): Promise<Id<"users">> => {
+        if (!isGateKeyMode()) throw new Error("O login pelo GateKey não está ligado neste site");
+        const identity = (await ctx.auth.getUserIdentity()) as IdentityLike | null;
+        if (!identity || !isGateKeyIdentity(identity)) throw new Error("Não autenticado");
+        await assertNotRevoked(ctx, identity);
+        const email = emailOf(identity);
+        const name = nameOf(identity);
+        const link = await gatekeyLinkOf(ctx, identity.subject);
+        if (link) {
+          await syncProfile(ctx, link.userId, email, name);
+          return link.userId;
+        }
+        if (!email) throw new Error("O GateKey não enviou o e-mail verificado da conta");
+        const existing = await findUserByEmail(ctx, email);
+        if (existing) {
+          const other = await ctx.db
+            .query("gatekeyAccounts")
+            .withIndex("by_user", (q) => q.eq("userId", existing))
+            .first();
+          if (other) throw new Error("Este e-mail já está ligado a outra conta do GateKey");
+        }
+        const userId = existing ?? (await ctx.db.insert("users", { email, ...(name ? { name } : {}) }));
+        await ctx.db.insert("gatekeyAccounts", { sub: identity.subject, userId, linkedAt: Date.now() });
+        await syncProfile(ctx, userId, email, name);
+        await logAudit(ctx, {
+          eventType: existing ? "user.gatekey_linked" : "user.gatekey_created",
+          actorType: "user",
+          actorId: userId,
+          targetType: "user",
+          targetId: userId,
+          metadata: { email },
+          success: true,
+        });
+        return userId;
       },
     }),
 
     list: query({
       args: {},
       handler: async (ctx) => {
+        assertNotGateKeyManaged();
         await requireRole(ctx, "users");
         const users = await ctx.db.query("users").take(200);
         return Promise.all(
@@ -177,6 +335,7 @@ export function usersFunctions() {
     create: action({
       args: { name: v.string(), email: v.string(), role: vAssignableRole },
       handler: async (ctx, args): Promise<{ userId: Id<"users">; tempPassword: string }> => {
+        assertNotGateKeyManaged();
         await actionUserId(ctx);
         const actor = await ctx.runQuery(refs.actor, {});
         if (actor.role !== "root") throw new Error("Sem permissão para esta ação");
@@ -210,6 +369,7 @@ export function usersFunctions() {
     setRole: mutation({
       args: { userId: v.id("users"), role: vRole },
       handler: async (ctx, args) => {
+        assertNotGateKeyManaged();
         const { userId: actorId } = await requireRole(ctx, "users");
         if (args.userId === actorId) throw new Error("Você não pode mudar o próprio papel");
         if (!(await ctx.db.get(args.userId))) throw new Error("Usuário não encontrado");
@@ -226,6 +386,7 @@ export function usersFunctions() {
     remove: mutation({
       args: { userId: v.id("users") },
       handler: async (ctx, args) => {
+        assertNotGateKeyManaged();
         const { userId: actorId } = await requireRole(ctx, "users");
         if (args.userId === actorId) throw new Error("Você não pode remover a si mesmo");
         const user = await ctx.db.get(args.userId);
@@ -251,6 +412,7 @@ export function usersFunctions() {
     suspend: mutation({
       args: { userId: v.id("users") },
       handler: async (ctx, args) => {
+        assertNotGateKeyManaged();
         const { userId: actorId } = await requireRole(ctx, "users");
         if (args.userId === actorId) throw new Error("Você não pode suspender a si mesmo");
         const user = await ctx.db.get(args.userId);
@@ -269,6 +431,7 @@ export function usersFunctions() {
     reactivate: mutation({
       args: { userId: v.id("users") },
       handler: async (ctx, args) => {
+        assertNotGateKeyManaged();
         const { userId: actorId } = await requireRole(ctx, "users");
         const doc = await roleDoc(ctx, args.userId);
         if (!doc) throw new Error("Usuário não encontrado");
@@ -287,6 +450,7 @@ export function usersFunctions() {
     resetPassword: action({
       args: { userId: v.id("users") },
       handler: async (ctx, args): Promise<{ tempPassword: string; email: string }> => {
+        assertPasswordMode();
         await actionUserId(ctx);
         const actor = await ctx.runQuery(refs.actor, {});
         if (actor.role !== "root") throw new Error("Sem permissão para esta ação");
@@ -306,6 +470,7 @@ export function usersFunctions() {
     changePassword: action({
       args: { newPassword: v.string() },
       handler: async (ctx, args) => {
+        assertPasswordMode();
         await actionUserId(ctx);
         const actor = await ctx.runQuery(refs.actor, {});
         if (!actor.email) throw new Error("Usuário sem e-mail");
@@ -317,12 +482,135 @@ export function usersFunctions() {
       },
     }),
 
+    // ── Modo gatekey: gestão pela Management API do GateKey (só root) ────
+    // O papel de cada pessoa é o perfil dela no app do GateKey; o alvo é o id do GateKey
+    // (`gatekeyUserId`), porque quem nunca entrou ainda não tem usuário no Rubrica.
+
+    /** Quem tem acesso ao site no GateKey, com o usuário do Rubrica quando já entrou. */
+    gatekeyList: action({
+      args: {},
+      handler: async (
+        ctx,
+      ): Promise<{ gatekeyUserId: string; userId: Id<"users"> | null; email: string | null; name: string | null; role: Role | null; suspended: boolean }[]> => {
+        await gatekeyRoot(ctx);
+        const rows = await listAll<GrantsRow>("/grants");
+        const links = new Map((await ctx.runQuery(refs.gatekeyLinks, { subs: rows.map((r) => r.userId) })).map((l) => [l.sub, l]));
+        return rows.map((row) => {
+          const link = links.get(row.userId);
+          return {
+            gatekeyUserId: row.userId,
+            userId: link?.userId ?? null,
+            email: row.email ?? null,
+            name: link?.name ?? null,
+            role: roleOfRow(row),
+            suspended: !!row.suspended,
+          };
+        });
+      },
+    }),
+
+    /** Convida pelo GateKey. Quem já tem conta lá ganha o acesso na hora (`granted`). */
+    gatekeyInvite: action({
+      args: { email: v.string(), role: vAssignableRole, name: v.optional(v.string()) },
+      handler: async (
+        ctx,
+        args,
+      ): Promise<
+        | { status: "granted"; gatekeyUserId: string }
+        | { status: "pending"; inviteId: string; email: string; role: Role; expiresAt: number; emailSent: boolean }
+      > => {
+        const actor = await gatekeyRoot(ctx);
+        await ctx.runMutation(refs.hitRateLimit, { type: "user_create", identifier: actor.userId });
+        const email = normalizeEmail(args.email);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("E-mail inválido");
+        const name = args.name?.trim();
+        const { data } = await gatekeyApi<{ data: InviteResult }>("POST", "/invites", { email, profile: args.role, ...(name ? { name } : {}) });
+        await logGateKey(ctx, actor.userId, "user.invited", data.status === "granted" ? data.userId : null, { email, role: args.role, status: data.status });
+        if (data.status === "granted") return { status: "granted", gatekeyUserId: data.userId };
+        return { status: "pending", inviteId: data.id, email: data.email, role: args.role, expiresAt: data.expiresAt, emailSent: data.emailSent ?? true };
+      },
+    }),
+
+    /** Convites pendentes do site no GateKey. */
+    listInvites: action({
+      args: {},
+      handler: async (ctx): Promise<{ id: string; email: string; role: string; expiresAt: number }[]> => {
+        await gatekeyRoot(ctx);
+        return (await listAll<InviteRow>("/invites")).map((i) => ({ id: i.id, email: i.email, role: i.profile, expiresAt: i.expiresAt }));
+      },
+    }),
+
+    revokeInvite: action({
+      args: { inviteId: v.string() },
+      handler: async (ctx, { inviteId }): Promise<null> => {
+        const actor = await gatekeyRoot(ctx);
+        await gatekeyApi("DELETE", `/invites/${encodeURIComponent(inviteId)}`);
+        await logGateKey(ctx, actor.userId, "user.invite_revoked", null, { inviteId });
+        return null;
+      },
+    }),
+
+    /** Troca o papel (o grant da pessoa no app). Ninguém muda o próprio. */
+    gatekeySetRole: action({
+      args: { gatekeyUserId: v.string(), role: vRole },
+      handler: async (ctx, args): Promise<null> => {
+        const actor = await gatekeyRoot(ctx);
+        assertNotSelf(actor.sub, args.gatekeyUserId, "Você não pode mudar o próprio papel");
+        await gatekeyApi("PUT", `/grants/users/${userPath(args.gatekeyUserId)}`, { grants: [{ profile: args.role }] });
+        await logGateKey(ctx, actor.userId, "user.role_assigned", args.gatekeyUserId, { role: args.role });
+        return null;
+      },
+    }),
+
+    /** Suspende no GateKey (o corte imediato dos tokens vem pelo back-channel logout). */
+    gatekeySuspend: action({
+      args: { gatekeyUserId: v.string(), reason: v.optional(v.string()) },
+      handler: async (ctx, args): Promise<null> => {
+        const actor = await gatekeyRoot(ctx);
+        assertNotSelf(actor.sub, args.gatekeyUserId, "Você não pode suspender a si mesmo");
+        await gatekeyApi("POST", `/users/${userPath(args.gatekeyUserId)}/suspend`, args.reason ? { reason: args.reason } : {});
+        await logGateKey(ctx, actor.userId, "user.suspended", args.gatekeyUserId, {});
+        return null;
+      },
+    }),
+
+    gatekeyReactivate: action({
+      args: { gatekeyUserId: v.string() },
+      handler: async (ctx, args): Promise<null> => {
+        const actor = await gatekeyRoot(ctx);
+        await gatekeyApi("POST", `/users/${userPath(args.gatekeyUserId)}/reactivate`, {});
+        await logGateKey(ctx, actor.userId, "user.reactivated", args.gatekeyUserId, {});
+        return null;
+      },
+    }),
+
+    /** Tira o acesso ao site no GateKey. O usuário do Rubrica fica, com registros e histórico. */
+    gatekeyRemove: action({
+      args: { gatekeyUserId: v.string() },
+      handler: async (ctx, args): Promise<null> => {
+        const actor = await gatekeyRoot(ctx);
+        assertNotSelf(actor.sub, args.gatekeyUserId, "Você não pode remover a si mesmo");
+        await gatekeyApi("PUT", `/grants/users/${userPath(args.gatekeyUserId)}`, { grants: [] });
+        await logGateKey(ctx, actor.userId, "user.removed", args.gatekeyUserId, {});
+        return null;
+      },
+    }),
+
     // ── Internas (CLI e actions) ─────────────────────────────────────────
 
     /** Quem está logado, para as actions (que não leem o banco direto). */
     actor: internalQuery({
       args: {},
       handler: async (ctx) => {
+        if (isGateKeyMode()) {
+          const session = await currentSession(ctx);
+          if (!session) throw new Error("Não autenticado");
+          const link = await ctx.db
+            .query("gatekeyAccounts")
+            .withIndex("by_user", (q) => q.eq("userId", session.userId))
+            .first();
+          return { userId: session.userId, email: session.user.email ?? null, role: session.role ?? null, mustChangePassword: false, gatekeySub: link?.sub ?? null };
+        }
         const userId = await getAuthUserId(ctx);
         if (!userId) throw new Error("Não autenticado");
         const user = await ctx.db.get(userId);
@@ -353,6 +641,7 @@ export function usersFunctions() {
     setupRoot: internalAction({
       args: { email: v.string(), password: v.string(), name: v.optional(v.string()) },
       handler: async (ctx, args): Promise<{ userId: Id<"users"> }> => {
+        assertPasswordMode();
         if (!(await ctx.runQuery(refs.isSetupRequired, {}))) throw new Error("Já existe um usuário root");
         assertStrongPassword(args.password);
         const email = normalizeEmail(args.email);
@@ -365,6 +654,65 @@ export function usersFunctions() {
         await ctx.runMutation(refs.assignRoleInternal, { userId, role: "root" });
         await ctx.runMutation(refs.logFromAction, { eventType: "user.root_created", targetType: "user", targetId: userId, metadata: { via: "setup" }, success: true });
         return { userId };
+      },
+    }),
+
+    /** Back-channel logout do GateKey (`POST /gatekey/logout`): guarda o maior `gv` avisado. */
+    recordGateKeyRevocation: internalMutation({
+      args: { sub: v.string(), gv: v.number() },
+      handler: async (ctx, { sub, gv }) => {
+        const row = await ctx.db
+          .query("gatekeyRevocations")
+          .withIndex("by_sub", (q) => q.eq("sub", sub))
+          .unique();
+        if (!row) await ctx.db.insert("gatekeyRevocations", { sub, gv, revokedAt: Date.now() });
+        else if (gv > row.gv) await ctx.db.patch(row._id, { gv, revokedAt: Date.now() });
+        // gv menor ou igual: aviso repetido ou fora de ordem, nada muda.
+        return null;
+      },
+    }),
+
+    /** Usuários do Rubrica ligados a contas do GateKey. */
+    gatekeyLinks: internalQuery({
+      args: { subs: v.array(v.string()) },
+      handler: async (ctx, { subs }) => {
+        const out: { sub: string; userId: Id<"users">; name: string | null }[] = [];
+        for (const sub of new Set(subs)) {
+          const link = await gatekeyLinkOf(ctx, sub);
+          if (!link) continue;
+          const user = await ctx.db.get(link.userId);
+          out.push({ sub, userId: link.userId, name: user?.name ?? null });
+        }
+        return out;
+      },
+    }),
+
+    /** Conta do GateKey ligada a um usuário do Rubrica, ou null. */
+    gatekeySubOf: internalQuery({
+      args: { userId: v.string() },
+      handler: async (ctx, args) => {
+        const userId = ctx.db.normalizeId("users", args.userId);
+        if (!userId) return null;
+        const link = await ctx.db
+          .query("gatekeyAccounts")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .first();
+        return link?.sub ?? null;
+      },
+    }),
+
+    /**
+     * Conector de IA (`@rubrica/mcp`): o token da conexão é do próprio Convex, sem o perfil
+     * do GateKey. A cada chamada o conector confere aqui o papel atual da pessoa no GateKey
+     * (cache de 30 s). `null` no modo senha (vale o papel guardado, como sempre).
+     */
+    connectorRole: internalAction({
+      args: { userId: v.string() },
+      handler: async (ctx, { userId }): Promise<ConnectorAccess | null> => {
+        if (!isGateKeyMode()) return null;
+        const sub = await ctx.runQuery(refs.gatekeySubOf, { userId });
+        if (!sub) return { denied: "Entre no painel pelo GateKey e conecte a IA de novo" };
+        return connectorAccess(sub);
       },
     }),
 
@@ -418,6 +766,7 @@ export function usersFunctions() {
     resetPasswordInternal: internalAction({
       args: { email: v.string(), password: v.string() },
       handler: async (ctx, args): Promise<{ email: string }> => {
+        assertPasswordMode();
         const email = normalizeEmail(args.email);
         assertStrongPassword(args.password);
         const account = await ctx.runQuery(refs.findPasswordAccount, { email });

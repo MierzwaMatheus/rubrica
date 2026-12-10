@@ -18,7 +18,7 @@
  * ```
  */
 import { createPrivateKey, createSign } from "node:crypto";
-import { internalActionGeneric } from "convex/server";
+import { internalActionGeneric, makeFunctionReference, type GenericActionCtx, type GenericDataModel } from "convex/server";
 import { v } from "convex/values";
 import { convexCall, RubricaError, type Args, type RubricaClient } from "../client";
 import { RpcError, handleRpc } from "../rpc";
@@ -48,7 +48,7 @@ export function normalizePem(key: string): string {
   return `${match[1]}\n${body}\n${match[3]}\n`;
 }
 
-export function mintUserToken(opts: { userId: string; connectionId: string; privateKey: string; issuer: string; now?: number; ttlSeconds?: number }): string {
+export function mintUserToken(opts: { userId: string; connectionId: string; privateKey: string; issuer: string; now?: number; ttlSeconds?: number; role?: string }): string {
   const iat = Math.floor((opts.now ?? Date.now()) / 1000);
   const header = { alg: "RS256", typ: "JWT" };
   const payload = {
@@ -58,6 +58,9 @@ export function mintUserToken(opts: { userId: string; connectionId: string; priv
     iat,
     exp: iat + (opts.ttlSeconds ?? USER_TOKEN_TTL_SECONDS),
     via: "mcp",
+    // Modo gatekey: o papel que o conector acabou de conferir no GateKey (o núcleo só aceita
+    // este papel para conta do GateKey ligada).
+    ...(opts.role ? { role: opts.role } : {}),
   };
   const unsigned = `${base64url(JSON.stringify(header))}.${base64url(JSON.stringify(payload))}`;
   const signature = createSign("RSA-SHA256").update(unsigned).end().sign(createPrivateKey(normalizePem(opts.privateKey)));
@@ -114,6 +117,8 @@ export interface RemoteCall {
   clientId?: string;
   method: string;
   params?: Record<string, unknown>;
+  /** Modo gatekey: papel atual da pessoa no GateKey, conferido nesta chamada. */
+  role?: string;
 }
 
 /** O tema como o CLI grava em `convex/rubrica.theme.ts` (JSON, tipos largos). */
@@ -151,11 +156,11 @@ export interface RemoteRuntimeOptions {
   client?: RubricaClient;
 }
 
-export function remoteRuntime(call: Pick<RemoteCall, "userId" | "connectionId" | "scopes">, opts: RemoteRuntimeOptions = {}): Runtime {
+export function remoteRuntime(call: Pick<RemoteCall, "userId" | "connectionId" | "scopes" | "role">, opts: RemoteRuntimeOptions = {}): Runtime {
   const convexUrl = opts.convexUrl ?? requireEnv("CONVEX_CLOUD_URL");
   const client =
     opts.client ??
-    new TokenClient(convexUrl, mintUserToken({ userId: call.userId, connectionId: call.connectionId, privateKey: requireEnv("JWT_PRIVATE_KEY"), issuer: requireEnv("CONVEX_SITE_URL") }));
+    new TokenClient(convexUrl, mintUserToken({ userId: call.userId, connectionId: call.connectionId, ...(call.role ? { role: call.role } : {}), privateKey: requireEnv("JWT_PRIVATE_KEY"), issuer: requireEnv("CONVEX_SITE_URL") }));
   const theme: ThemeInfo = opts.theme ? toThemeInfo(opts.theme) : { ...CORE_THEME, problem: "O projeto não informou o tema (rode o update do Rubrica): valem as variações e receitas do núcleo." };
   return new Runtime(
     { root: null, name: "conector", convexUrl, source: "conector online", environment: "desconhecido" },
@@ -168,25 +173,54 @@ export function remoteRuntime(call: Pick<RemoteCall, "userId" | "connectionId" |
 
 const OFF_MESSAGE = "O conector de IA está desligado neste site. Para usar, ligue o plugin \"Conector de IA\" em Plugins, no painel.";
 
+const reply = (value: unknown) => JSON.stringify(value);
+
+/** Recusa a mensagem inteira com um motivo: lista vazia, ferramenta com erro, o resto como erro. */
+function refuse(method: string, message: string): string {
+  if (method === "tools/call") return reply({ result: { content: [{ type: "text", text: message }], isError: true } });
+  if (method === "tools/list") return reply({ result: { tools: [] } });
+  if (method === "resources/list") return reply({ result: { resources: [] } });
+  if (method === "prompts/list") return reply({ result: { prompts: [] } });
+  return reply({ error: { code: -32001, message } });
+}
+
 /** Responde a uma mensagem do MCP. Devolve JSON em texto (o JSON Schema tem chaves como `$schema`, que o Convex não aceita em objetos). */
 export async function remoteRpc(call: RemoteCall, opts: RemoteRuntimeOptions = {}): Promise<string> {
-  const reply = (value: unknown) => JSON.stringify(value);
   try {
     const runtime = remoteRuntime(call, opts);
     const state = await runtime.ensureState();
-    if (state.me && !pluginEnabled(state, AI_CONNECTOR_PLUGIN)) {
-      if (call.method === "tools/call") return reply({ result: { content: [{ type: "text", text: OFF_MESSAGE }], isError: true } });
-      if (call.method === "tools/list") return reply({ result: { tools: [] } });
-      if (call.method === "resources/list") return reply({ result: { resources: [] } });
-      if (call.method === "prompts/list") return reply({ result: { prompts: [] } });
-      return reply({ error: { code: -32001, message: OFF_MESSAGE } });
-    }
+    if (state.me && !pluginEnabled(state, AI_CONNECTOR_PLUGIN)) return refuse(call.method, OFF_MESSAGE);
     return reply({ result: await handleRpc(runtime, call.method, call.params ?? {}) });
   } catch (e) {
     if (e instanceof RpcError) return reply({ error: { code: e.code, message: e.message } });
     console.error("[rubrica] conector MCP", e);
     return reply({ error: { code: -32603, message: "Erro interno do conector do Rubrica. Tente de novo." } });
   }
+}
+
+type ConnectorAccess = { role: string } | { denied: string } | null;
+const CONNECTOR_ROLE = makeFunctionReference<"action", { userId: string }, ConnectorAccess>("rubrica/users:connectorRole");
+
+/** Login do site pelo GateKey (`RUBRICA_AUTH=gatekey`, mesma variável do núcleo). */
+export function isGateKeyMode(env: Record<string, string | undefined> = process.env): boolean {
+  return env.RUBRICA_AUTH?.trim().toLowerCase() === "gatekey";
+}
+
+/**
+ * Uma mensagem do conector. No modo gatekey o papel não vem do token da conexão: o núcleo
+ * confere o papel atual da pessoa no GateKey (`users.connectorRole`, cache curto) e recusa
+ * suspenso ou sem acesso; o papel conferido vai no token que as ferramentas usam.
+ */
+export async function connectorRpc(
+  ctx: Pick<GenericActionCtx<GenericDataModel>, "runAction">,
+  call: RemoteCall,
+  opts: RemoteRuntimeOptions = {},
+  env: Record<string, string | undefined> = process.env,
+): Promise<string> {
+  if (!isGateKeyMode(env)) return remoteRpc(call, opts);
+  const access = await ctx.runAction(CONNECTOR_ROLE, { userId: call.userId });
+  if (access && "denied" in access) return refuse(call.method, access.denied);
+  return remoteRpc({ ...call, ...(access ? { role: access.role } : {}) }, opts);
 }
 
 /** A action interna que o endpoint `/mcp` chama. */
@@ -202,6 +236,6 @@ export function createRpcAction(opts: RemoteRuntimeOptions = {}) {
       params: v.optional(v.string()),
     },
     returns: v.string(),
-    handler: async (_ctx, { params, ...call }) => remoteRpc({ ...call, params: params ? (JSON.parse(params) as Record<string, unknown>) : {} }, opts),
+    handler: async (ctx, { params, ...call }) => connectorRpc(ctx, { ...call, params: params ? (JSON.parse(params) as Record<string, unknown>) : {} }, opts),
   });
 }

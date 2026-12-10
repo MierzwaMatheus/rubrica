@@ -8,6 +8,7 @@ import { verifyProject } from "../src/commands/verify";
 import { ejectBlock } from "../src/commands/eject";
 import { compareVersions, formatPlan, planUpdate } from "../src/project/update";
 import { convexFiles, convexOwnedFiles } from "../src/project/convex";
+import { AUTH_CONFIG_SOURCE, AUTH_CONFIG_TODO, LEGACY_AUTH_CONFIG } from "../src/project/auth";
 import { astroConfig, packageJson } from "../src/project/files";
 import { CORE_MODULES } from "../src/core-manifest";
 import { readState, writeState } from "../src/state";
@@ -166,5 +167,71 @@ describe("update --dry-run (projeto instalado)", () => {
     writeFileSync(join(dir, "convex/rubrica/posts.ts"), "// Gerado pelo Rubrica (@rubrica/core). Não edite: atualize o pacote.\nantigo\n");
     const { problems } = await verifyProject(dir);
     expect(problems.join(" ")).toMatch(/convex\/rubrica\/posts.ts/);
+  }, 60_000);
+});
+
+describe("update: convex/auth.config.ts (modelo com rubricaAuthProviders)", () => {
+  const base = { packages: [], modules: {}, fromVersion: "2.3.1", migrations: [], ejected: [] };
+  const disk = (authConfig: string) => ({ ...convexOwnedFiles(), "convex/auth.config.ts": authConfig });
+
+  it("reescreve o arquivo idêntico ao modelo antigo", () => {
+    const plan = planUpdate({ ...base, convexOnDisk: disk(LEGACY_AUTH_CONFIG) });
+    expect(plan.convex.write).toEqual(["convex/auth.config.ts"]);
+    expect(plan.convex.keepOwned).not.toContain("convex/auth.config.ts");
+    expect(plan.files["convex/auth.config.ts"]).toBe(AUTH_CONFIG_SOURCE);
+    expect(plan.manual).toEqual([]);
+    expect(formatPlan(plan)).toContain("atualizar convex/auth.config.ts");
+  });
+
+  it("não mexe no que já usa rubricaAuthProviders", () => {
+    const plan = planUpdate({ ...base, convexOnDisk: disk(AUTH_CONFIG_SOURCE) });
+    expect(plan.convex.write).toEqual([]);
+    expect(plan.manual).toEqual([]);
+    expect(plan.convex.keepOwned).toContain("convex/auth.config.ts");
+  });
+
+  it("arquivo personalizado: não reescreve e dá a instrução", () => {
+    const custom = LEGACY_AUTH_CONFIG.replace("providers: [", 'providers: [\n    { domain: "https://outro.exemplo", applicationID: "outro" },');
+    const plan = planUpdate({ ...base, convexOnDisk: disk(custom) });
+    expect(plan.convex.write).toEqual([]);
+    expect(plan.files).not.toHaveProperty("convex/auth.config.ts");
+    expect(plan.manual).toEqual([{ path: "convex/auth.config.ts", todo: AUTH_CONFIG_TODO }]);
+    expect(formatPlan(plan)).toContain("à mão: convex/auth.config.ts é do projeto; troque os provedores por rubricaAuthProviders()");
+  });
+
+  it("núcleo instalado sem o auth-config: não troca o arquivo", () => {
+    const plan = planUpdate({ ...base, authConfigSupported: false, convexOnDisk: disk(LEGACY_AUTH_CONFIG) });
+    expect(plan.convex.write).toEqual([]);
+    expect(plan.manual).toEqual([]);
+  });
+
+  it("projeto instalado: o plano reescreve e o verificar passa depois", async () => {
+    const dir = installedProject();
+    writeFileSync(join(dir, "convex/auth.config.ts"), LEGACY_AUTH_CONFIG);
+    writeFileSync(join(dir, THEME_FILE), themeSource(await loadThemeData(dir, "@rubrica/theme-padrao")));
+    const shell = new FakeShell();
+    const run = (file: string, args: string[], opts?: never) => (file === "npm" && args[0] === "view" ? "2.1.0\n" : file === "git" ? "" : shell.runner(file, args, opts));
+    const { plan } = await computeUpdatePlan(dir, { cwd: dir, runner: run as never });
+    expect(plan.convex.write).toContain("convex/auth.config.ts");
+    writeFiles(dir, plan.files);
+    expect(readFileSync(join(dir, "convex/auth.config.ts"), "utf-8")).toBe(AUTH_CONFIG_SOURCE);
+    expect((await verifyProject(dir)).problems).toEqual([]);
+  }, 60_000);
+
+  it("verificar: modo gatekey com auth.config antigo é problema", async () => {
+    const dir = installedProject();
+    writeFileSync(join(dir, THEME_FILE), themeSource(await loadThemeData(dir, "@rubrica/theme-padrao")));
+    writeState(dir, sampleState({ auth: { mode: "gatekey", issuer: "https://a.b/t/x", clientId: "c" } }));
+    writeFileSync(join(dir, "convex/auth.config.ts"), `export default { providers: [] };\n`);
+    expect((await verifyProject(dir)).problems.join(" ")).toMatch(/auth\.config\.ts.*rubricaAuthProviders/);
+    writeFileSync(join(dir, "convex/auth.config.ts"), AUTH_CONFIG_SOURCE);
+    expect((await verifyProject(dir)).problems).toEqual([]);
+  }, 60_000);
+
+  it("verificar: chave auth inválida no rubrica.json é problema", async () => {
+    const dir = installedProject();
+    writeFileSync(join(dir, THEME_FILE), themeSource(await loadThemeData(dir, "@rubrica/theme-padrao")));
+    writeState(dir, sampleState({ auth: { mode: "gatekey", issuer: "isto não é url" } as never }));
+    expect((await verifyProject(dir)).problems.join(" ")).toMatch(/auth\.issuer|auth\.clientId/);
   }, 60_000);
 });

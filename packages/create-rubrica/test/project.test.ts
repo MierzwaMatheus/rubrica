@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRubrica, RUBRICA_MODULES } from "@rubrica/core/convex";
@@ -224,8 +225,16 @@ describe("create --local", () => {
       theme: `link:${repo("packages/themes/cyberpunk")}`,
       cli: `link:${repo("packages/create-rubrica")}`,
       mcp: `link:${repo("packages/mcp")}`,
+      convex: `link:${realpathSync(repo("packages/core/node_modules/convex"))}`,
     });
     expect(() => localDependencySpecs(repo(), "inexistente")).toThrow(/não existe/);
+  });
+
+  it("o site usa o mesmo Convex do núcleo do monorepo (duas cópias quebram os tipos do schema)", async () => {
+    const { packageJson } = await import("../src/project/files");
+    const { localDependencySpecs } = await import("../src/commands/create");
+    const pkg = JSON.parse(packageJson("site", { tema: "padrao" } as never, localDependencySpecs(repo(), "padrao")));
+    expect(pkg.dependencies.convex).toBe(`link:${realpathSync(repo("packages/core/node_modules/convex"))}`);
   });
 });
 

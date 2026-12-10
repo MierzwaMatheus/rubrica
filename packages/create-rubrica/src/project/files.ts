@@ -29,6 +29,8 @@ export interface DependencySpecs {
   cli?: string;
   /** Especificador do `@rubrica/mcp` (devDependencies): o `.mcp.json` roda `npx rubrica mcp`, que usa ele. */
   mcp?: string;
+  /** Só no --local: o Convex do núcleo do monorepo, para o site não ter uma segunda cópia (os tipos do schema quebram). */
+  convex?: string;
 }
 
 /** Versão do servidor MCP com que este CLI foi feito. */
@@ -53,7 +55,7 @@ export function packageJson(name: string, state: RubricaState, deps: DependencyS
     "@rubrica/core": deps.core,
     [themePackage(state.tema)]: deps.theme,
     astro: pick("astro"),
-    convex: pick("convex"),
+    convex: deps.convex ?? pick("convex"),
     react: pick("react"),
     "react-dom": pick("react-dom"),
   };

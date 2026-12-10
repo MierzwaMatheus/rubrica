@@ -29,7 +29,35 @@ export interface Me {
   role: Role | null;
   suspended: boolean;
   mustChangePassword: boolean;
+  /** Modo de login do site (ausente em backends antigos: vale `password`). */
+  authMode?: "password" | "gatekey";
 }
+
+/** Modo de login e dados públicos do GateKey (`users.authConfig`). */
+export type AuthConfig = { mode: "password" } | { mode: "gatekey"; issuer: string; clientId: string; accountUrl: string };
+
+/** Linha da lista de usuários no modo gatekey (`users.gatekeyList`). */
+export interface GateKeyUserRow {
+  gatekeyUserId: string;
+  /** `null`: a pessoa tem acesso no GateKey mas nunca entrou no painel. */
+  userId: string | null;
+  email: string | null;
+  name: string | null;
+  role: Role | null;
+  suspended: boolean;
+}
+
+export interface InviteRow {
+  id: string;
+  email: string;
+  /** Perfil do convite (um papel do Rubrica, em geral). */
+  role: string;
+  expiresAt: number;
+}
+
+export type InviteResult =
+  | { status: "granted"; gatekeyUserId: string }
+  | { status: "pending"; inviteId: string; email: string; role: Role; expiresAt: number; emailSent: boolean };
 
 export interface UserRow {
   userId: string;
@@ -345,6 +373,16 @@ export interface McpConnection {
 export const api = {
   users: {
     isSetupRequired: q<Empty, boolean>("users", "isSetupRequired"),
+    authConfig: q<Empty, AuthConfig>("users", "authConfig"),
+    ensureGateKeyAccount: m<Empty, string>("users", "ensureGateKeyAccount"),
+    gatekeyList: a<Empty, GateKeyUserRow[]>("users", "gatekeyList"),
+    gatekeyInvite: a<{ email: string; role: Exclude<Role, "root">; name?: string }, InviteResult>("users", "gatekeyInvite"),
+    listInvites: a<Empty, InviteRow[]>("users", "listInvites"),
+    revokeInvite: a<{ inviteId: string }, null>("users", "revokeInvite"),
+    gatekeySetRole: a<{ gatekeyUserId: string; role: Role }, null>("users", "gatekeySetRole"),
+    gatekeySuspend: a<{ gatekeyUserId: string; reason?: string }, null>("users", "gatekeySuspend"),
+    gatekeyReactivate: a<{ gatekeyUserId: string }, null>("users", "gatekeyReactivate"),
+    gatekeyRemove: a<{ gatekeyUserId: string }, null>("users", "gatekeyRemove"),
     me: q<Empty, Me | null>("users", "me"),
     list: q<Empty, UserRow[]>("users", "list"),
     create: a<{ name: string; email: string; role: Exclude<Role, "root"> }, { userId: string; tempPassword: string }>("users", "create"),

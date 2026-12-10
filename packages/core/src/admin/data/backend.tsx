@@ -17,8 +17,20 @@ export type ActionRef<A extends Args, R> = FunctionReference<"action", "public",
 export interface AuthState {
   isLoading: boolean;
   isAuthenticated: boolean;
+  /** Como a pessoa entra. Ausente = `password` (backends e testes antigos). */
+  mode?: "password" | "gatekey";
+  /** Login por senha (modo `password`). */
   signIn(email: string, password: string): Promise<void>;
+  /** Sai da sessão; no GateKey, passa pelo logout do GateKey e volta ao `/admin`. */
   signOut(): Promise<void>;
+  /** Modo `gatekey`: abre o login do GateKey (guarda a tela para voltar nela). */
+  login?(): Promise<void>;
+  /** Modo `gatekey`: onde a pessoa gerencia a conta dela no GateKey. */
+  accountUrl?: string;
+  /** Modo `gatekey`: erro do login ou do retorno do GateKey, já em pt-BR. */
+  loginError?: { message: string; code?: string } | null;
+  /** Modo `gatekey`: estado do SDK (a tela de retorno espera `unauthenticated` ou `authenticated`). */
+  sdkStatus?: "loading" | "authenticated" | "unauthenticated";
 }
 
 export interface Backend {

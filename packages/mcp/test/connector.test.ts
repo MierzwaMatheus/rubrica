@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { createVerify, generateKeyPairSync } from "node:crypto";
-import { mintUserToken, remoteRpc, type RemoteCall } from "../src/convex/node";
+import { connectorRpc, mintUserToken, remoteRpc, type RemoteCall } from "../src/convex/node";
 import { READ_SCOPE, WRITE_SCOPE } from "../src/convex/shared";
 import type { Role } from "@rubrica/core/convex/roles";
 import { seedSettings, setup, TestClient, userAs, type T } from "./backend";
@@ -112,5 +112,46 @@ describe("conector online", () => {
     await seedSettings(t, ON);
     const c = await connector(t, "root");
     expect((await c.rpc("nada/existe")).error?.code).toBe(-32601);
+  });
+});
+
+describe("modo gatekey: papel conferido no GateKey a cada chamada", () => {
+  const GK = { RUBRICA_AUTH: "gatekey" };
+
+  it("o token da conexão leva o papel conferido", () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const token = mintUserToken({ userId: "u1", connectionId: "c9", role: "admin", privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(), issuer: "https://x.convex.site" });
+    expect(JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString())).toMatchObject({ sub: "u1|mcp-c9", via: "mcp", role: "admin" });
+  });
+
+  async function gated(env: Record<string, string>, access: unknown, role: Role | null = "root") {
+    const t = setup();
+    await seedSettings(t, ON);
+    const client = new TestClient(await userAs(t, role), t);
+    const asked: unknown[] = [];
+    const ctx = { runAction: async (ref: unknown, args: unknown) => (asked.push({ ref, args }), access) };
+    const rpc = async (method: string, params: Record<string, unknown> = {}) =>
+      JSON.parse(await connectorRpc(ctx as never, { userId: "u1", connectionId: "c", scopes: [READ_SCOPE, WRITE_SCOPE], method, params }, { client, convexUrl: "https://teste-1.convex.cloud" }, env)) as { result?: any; error?: { code: number; message: string } };
+    return { rpc, asked };
+  }
+
+  it("recusa com o motivo do GateKey, sem ferramentas", async () => {
+    const { rpc, asked } = await gated(GK, { denied: "Seu acesso a este site está suspenso no GateKey" });
+    expect((await rpc("tools/list")).result).toEqual({ tools: [] });
+    const call = (await rpc("tools/call", { name: "site_get", arguments: {} })).result;
+    expect(call.isError).toBe(true);
+    expect(call.content[0].text).toMatch(/suspenso/);
+    expect(asked[0]).toMatchObject({ args: { userId: "u1" } });
+  });
+
+  it("com acesso, segue para as ferramentas", async () => {
+    const { rpc } = await gated(GK, { role: "root" });
+    expect(((await rpc("tools/list")).result.tools as { name: string }[]).map((x) => x.name)).toContain("pages_list");
+  });
+
+  it("modo senha: não consulta o GateKey", async () => {
+    const { rpc, asked } = await gated({}, null);
+    expect(((await rpc("tools/list")).result.tools as { name: string }[]).length).toBeGreaterThan(0);
+    expect(asked).toEqual([]);
   });
 });

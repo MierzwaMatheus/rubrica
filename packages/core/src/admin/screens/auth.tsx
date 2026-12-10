@@ -1,9 +1,11 @@
 /** Login, primeiro acesso, troca de senha e conta sem papel. */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { KeyRound, LogIn } from "lucide-react";
 import { api } from "../data/api";
 import { useAction, useAuth, useBackend } from "../data/backend";
 import { errorMessage } from "../editor/model";
+import { hasPendingAuthResponse, takeReturnPath } from "../lib/returnTo";
+import { useRouter } from "../lib/router";
 import { toast } from "../lib/toast";
 import { Button } from "../ui/button";
 import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, Spinner } from "../ui/form";
@@ -174,8 +176,98 @@ export function ChangePasswordScreen({ forced }: { forced?: boolean }) {
   );
 }
 
-export function NoRoleScreen({ suspended = false }: { suspended?: boolean }) {
+/** Modo gatekey, sem login: um botão só. A senha e o cadastro ficam no GateKey. */
+export function GateKeyLoginScreen() {
   const auth = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ message: string; code?: string } | null>(null);
+  const shown = error ?? auth.loginError ?? null;
+
+  async function enter() {
+    setBusy(true);
+    setError(null);
+    try {
+      await auth.login?.();
+    } catch (err) {
+      setError({ message: errorMessage(err) });
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Centered>
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle as="h1" className="text-xl">Entrar no painel</CardTitle>
+          <CardDescription>O acesso é feito pelo GateKey, com a conta que você usa nos sites e apps desta equipe.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {shown && (
+            <Alert variant="destructive">
+              <div>
+                <p>{shown.message}</p>
+                {shown.code && <p className="mt-1 text-xs opacity-80">Código: {shown.code}</p>}
+              </div>
+            </Alert>
+          )}
+          <Button className="w-full" disabled={busy} onClick={() => void enter()}>
+            {busy ? <Spinner /> : <LogIn />} {busy ? "Abrindo o GateKey…" : "Entrar com GateKey"}
+          </Button>
+        </CardContent>
+      </Card>
+    </Centered>
+  );
+}
+
+/**
+ * Volta do GateKey (`/admin/callback`). O SDK troca o `code` e limpa a URL: navegar antes
+ * disso (login silencioso sem sessão no GateKey) deixaria a tela presa em "Entrando…".
+ */
+export function GateKeyCallback() {
+  const auth = useAuth();
+  const { navigate } = useRouter();
+  const [to] = useState(takeReturnPath);
+  const [handled, setHandled] = useState(() => !hasPendingAuthResponse());
+
+  useEffect(() => {
+    if (handled) return;
+    const timer = setInterval(() => {
+      if (!hasPendingAuthResponse()) setHandled(true);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [handled]);
+
+  const leaveTo = auth.isAuthenticated ? to : auth.loginError ? "/admin" : handled && auth.sdkStatus === "unauthenticated" ? to : null;
+  useEffect(() => {
+    if (leaveTo) navigate(leaveTo, { replace: true, force: true });
+  }, [leaveTo, navigate]);
+
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center gap-3 p-6 text-sm text-muted-foreground" role="status">
+      <Spinner /> Entrando…
+    </div>
+  );
+}
+
+export function NoRoleScreen({ suspended = false, gatekey = false }: { suspended?: boolean; gatekey?: boolean }) {
+  const auth = useAuth();
+  if (gatekey) {
+    return (
+      <Centered>
+        <Card className="w-full max-w-sm">
+          <CardHeader>
+            <CardTitle as="h1" className="text-xl">Sem acesso</CardTitle>
+            <CardDescription>Sem acesso a este painel. Peça a quem administra o site.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" onClick={() => auth.signOut()}>
+              Sair
+            </Button>
+          </CardContent>
+        </Card>
+      </Centered>
+    );
+  }
   return (
     <Centered>
       <Card className="w-full max-w-sm">

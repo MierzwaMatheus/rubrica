@@ -37,6 +37,7 @@ import {
   testimonialsFunctions,
 } from "./collections";
 import { contactsFunctions } from "./contacts";
+import { addGateKeyRoutes } from "./gatekeyRoutes";
 import { addBusinessRoutes } from "./httpRoutes";
 import { mediaFunctions } from "./media";
 import { pagesFunctions } from "./pages";
@@ -114,6 +115,7 @@ export function createRubrica(config: RubricaConfig = {}) {
       auth().auth.addHttpRoutes(http);
       addBusinessRoutes(http);
       addCommerceRoutes(http);
+      addGateKeyRoutes(http);
       return http;
     },
     /** Para `convex/crons.ts`: `export default rubrica.crons;` */
@@ -279,6 +281,8 @@ export const RUBRICA_DATA_MIGRATIONS = [
 export type { RubricaConfig } from "./runtime";
 export { rubricaTables, COLLECTION_TABLES } from "./schema";
 export { requireAuth, requireRole, getUserRole, MAX_FAILED_SIGN_INS_PER_HOUR } from "./auth";
+export { authMode, isGateKeyMode, gatekeyConfig, rubricaAuthProviders, type AuthMode } from "./lib/gatekey";
+export { GATEKEY_LOGOUT_PATH } from "./gatekeyRoutes";
 export { logAudit, logUserAction, checkRateLimit, recordRateLimitAttempt, hitRateLimit, resetRateLimit, RATE_LIMITS } from "./audit";
 export { ROLES, PERMISSIONS, ROLE_LABELS, can, isRole, type Role, type Permission } from "./lib/roles";
 export { buildSnapshot } from "./site";

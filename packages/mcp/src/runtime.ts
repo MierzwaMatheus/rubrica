@@ -4,6 +4,7 @@
  */
 import { AuthManager, ConvexClient, RubricaError, type RubricaClient } from "./client";
 import { ConfigError, type ProjectConfig } from "./config";
+import type { AuthConfig } from "./gatekey";
 import { validateAgainst } from "./schema/validate";
 import { loadState, EMPTY_STATE, type SiteState } from "./state";
 import { loadProjectTheme, type ThemeInfo } from "./theme";
@@ -26,6 +27,10 @@ export interface SessionPort {
   session(): unknown;
   signIn(email: string, password: string): Promise<{ email: string }>;
   signOut(): Promise<boolean>;
+  /** Modo da sessão guardada (`null` sem login). Ausente: senha. */
+  authMode?(): "password" | "gatekey" | null;
+  /** Como o site entra (query pública `users.authConfig`). Ausente: senha. */
+  authConfig?(): Promise<AuthConfig>;
 }
 
 const LOCAL_LOGIN_HINT = "Peça à pessoa para rodar `npx rubrica mcp login` no terminal dela.";
@@ -88,6 +93,22 @@ export class Runtime implements RuntimeApi {
 
   hasSession(): boolean {
     return this.auth.session() !== null;
+  }
+
+  /** Modo de login da sessão local: `gatekey`, `password` ou `null` sem sessão. */
+  authMode(): "password" | "gatekey" | null {
+    if (this.auth.authMode) return this.auth.authMode();
+    return this.hasSession() ? "password" : null;
+  }
+
+  /** Como o site entra. Sem resposta do backend, vale o modo senha (o de sempre). */
+  async authConfig(): Promise<AuthConfig> {
+    if (!this.auth.authConfig) return { mode: "password" };
+    try {
+      return await this.auth.authConfig();
+    } catch {
+      return { mode: "password" };
+    }
   }
 
   async signIn(email: string, password: string) {

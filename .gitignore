@@ -140,3 +140,5 @@ __pycache__/
 .astro/
 apps/demo/dist-e2e/
 packages/core/test-results/
+
+# Tarballs vendorizados enquanto @gatekey/* nao esta no npm (remover com o override)

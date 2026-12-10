@@ -26,6 +26,8 @@ export const ADMIN_BROWSER_DEPS = [
   "@tiptap/starter-kit",
   "class-variance-authority",
   "clsx",
+  // SDK do GateKey embutido (src/vendor/gatekey): o que ele importa no navegador.
+  "convex/browser",
   "convex/react",
   "convex/server",
   "lucide-react",

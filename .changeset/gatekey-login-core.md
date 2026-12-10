@@ -1,5 +1,0 @@
----
-"@rubrica/core": minor
----
-
-Login opcional pelo GateKey. Com `RUBRICA_AUTH=gatekey` no Convex, o painel entra pelo GateKey (OIDC) e o papel de cada pessoa é o perfil dela no app do site, um dos 6 papéis do Rubrica (exclusivo). Sem a variável nada muda: o login por senha continua o padrão. O painel ganha a entrada "Entrar com GateKey" (`/admin/callback`), a tela Usuários passa a convidar, trocar papel, suspender e remover pelo GateKey (o site nunca fica sem `root`) e o logout em segundo plano encerra as sessões (`POST /gatekey/logout`). Contas do modo senha são ligadas ao GateKey pelo e-mail verificado, sem perder conteúdo nem histórico. Novo `@rubrica/core/convex/auth-config` com `rubricaAuthProviders()`, que o `convex/auth.config.ts` dos projetos passa a usar nos dois modos. Variáveis novas: `RUBRICA_AUTH`, `GATEKEY_ISSUER`, `GATEKEY_CLIENT_ID`, `GATEKEY_SERVER_SECRET` e, opcionais, `GATEKEY_JWKS_URL` e `GATEKEY_SERVER_BASE`. Depois de atualizar, publique o backend (`npx convex dev --once`); guia em [Login pelo GateKey](https://userubrica.vercel.app/docs/guia/login-gatekey).

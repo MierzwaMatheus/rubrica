@@ -26,7 +26,9 @@ Regras de escrita:
 - Não invente fatos, preços nem depoimentos: o que a pessoa não contou fica vazio.`;
 
 /** As mesmas instruções, para o conector online: o login é o do app (OAuth), não o do terminal. */
-export const REMOTE_INSTRUCTIONS = INSTRUCTIONS.replace(
-  'Sem login, a pessoa roda "npx rubrica mcp login" no terminal; a senha nunca passa pela conversa.',
-  "A conexão usa a conta do painel de quem autorizou o app, com o papel dela; se o app foi conectado só para leitura, as ferramentas que gravam não aparecem.",
-);
+export const REMOTE_INSTRUCTIONS =
+  INSTRUCTIONS.replace(
+    'Sem login, a pessoa roda "npx rubrica mcp login" no terminal; a senha nunca passa pela conversa.',
+    "A conexão usa a conta do painel de quem autorizou o app, com o papel dela; se o app foi conectado só para leitura, as ferramentas que gravam não aparecem.",
+  ) +
+  "\n- Imagens locais no conector online: NUNCA tente colar PNG/JPG/WebP em base64 (o texto corrompe). Chame media_prepare_upload: com terminal, suba pelo uploadUrl (curl) e registre o storageId em media_upload; sem terminal (chat web), envie o browserUrl para a pessoa arrastar a imagem no navegador e depois pegue em media_list.";

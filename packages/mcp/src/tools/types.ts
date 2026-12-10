@@ -18,6 +18,8 @@ export interface ToolAccess {
   module?: string;
   /** Coleção (liga o plugin dela). */
   collection?: CollectionName;
+  /** Exige escopo de gravação no conector online (mesmo sem `dryRun`). */
+  writeScope?: boolean;
 }
 
 export interface SchemaContext {
@@ -53,6 +55,8 @@ export interface RemoteConnection {
   clientName?: string;
   /** A conexão tem o escopo de gravação. Sem ele, só as ferramentas de leitura aparecem. */
   canWrite: boolean;
+  /** Conector online: gera um link temporário no navegador (`/mcp/upload?t=...`) para enviar uma imagem. */
+  createUploadUrl?: (opts: { name?: string; folder?: string; alt?: Record<string, string> }) => { browserUrl: string; expiresInMinutes: number };
 }
 
 export interface ToolContext {

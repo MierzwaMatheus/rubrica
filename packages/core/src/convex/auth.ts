@@ -88,6 +88,12 @@ interface Session {
  * e o token que o conector de IA emite para o usuário da conexão (`via: "mcp"`), que traz
  * o papel conferido no GateKey na hora (`role`) e só serve para conta ligada.
  */
+/** Token do conector: emitido por este Convex (`CONVEX_SITE_URL`), nunca por outro provedor. */
+function isOwnConvexIssuer(issuer: string): boolean {
+  const own = process.env.CONVEX_SITE_URL?.trim().replace(/\/+$/, "");
+  return !!own && issuer.replace(/\/+$/, "") === own;
+}
+
 async function gatekeySession(ctx: ReaderCtx): Promise<Session | null> {
   const identity = (await ctx.auth.getUserIdentity()) as IdentityLike | null;
   if (!identity) return null;
@@ -97,7 +103,7 @@ async function gatekeySession(ctx: ReaderCtx): Promise<Session | null> {
     await assertNotRevoked(ctx, identity);
     userId = (await gatekeyLinkOf(ctx, identity.subject))?.userId ?? null;
     role = roleFromIdentity(identity);
-  } else if (identity.via === "mcp" && isRole(identity.role)) {
+  } else if (identity.via === "mcp" && isRole(identity.role) && isOwnConvexIssuer(identity.issuer)) {
     userId = ctx.db.normalizeId("users", identity.subject.split("|")[0] ?? "");
     const link = userId && (await ctx.db.query("gatekeyAccounts").withIndex("by_user", (q) => q.eq("userId", userId!)).first());
     if (!link) return null;

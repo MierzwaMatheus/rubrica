@@ -18,6 +18,8 @@
 /** O que o código do painel importa (`src/admin` e o que ele importa de `src/convex/lib`). */
 export const ADMIN_BROWSER_DEPS = [
   "@convex-dev/auth/react",
+  "@gatekey/convex/react",
+  "@gatekey/react",
   "@radix-ui/react-dialog",
   "@radix-ui/react-slot",
   "@radix-ui/react-switch",

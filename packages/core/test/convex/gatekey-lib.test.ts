@@ -104,3 +104,13 @@ describe("leitura do token do GateKey", () => {
     expect(nameOf(identity())).toBeUndefined();
   });
 });
+
+describe("erros da Management API", () => {
+  it("lê os dois formatos de erro e traduz os conhecidos", async () => {
+    const { apiErrorFrom } = await import("../../src/convex/lib/gatekeyApi");
+    const nested = apiErrorFrom(409, { error: { code: "last_holder", message: "x" } });
+    expect(nested).toMatchObject({ status: 409, code: "last_holder", message: "O site precisa de pelo menos um root" });
+    expect(apiErrorFrom(409, { error: "duplicate_invite", message: "x" })).toMatchObject({ code: "duplicate_invite", message: expect.stringMatching(/convite pendente/) });
+    expect(apiErrorFrom(500, null)).toMatchObject({ code: "http_500", message: expect.stringMatching(/GateKey/) });
+  });
+});

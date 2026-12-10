@@ -102,6 +102,18 @@ export function installedVersion(projectDir: string, pkg: string): string | null
   }
 }
 
+/** O `@rubrica/core` instalado exporta `@rubrica/core/convex/auth-config` (o `auth.config.ts` novo importa dele)? */
+export function coreSupportsAuthConfig(projectDir: string): boolean {
+  const dir = findPackageDir(projectDir, "@rubrica/core");
+  if (!dir) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf-8")) as { exports?: Record<string, unknown> };
+    return !!pkg.exports && "./convex/auth-config" in pkg.exports;
+  } catch {
+    return false;
+  }
+}
+
 /** Versão, funções e migrações do `@rubrica/core` instalado no projeto. */
 export async function loadInstalledCore(projectDir: string): Promise<InstalledCore> {
   const version = installedVersion(projectDir, "@rubrica/core");

@@ -13,7 +13,7 @@ import { projectPackageManager, writeFiles } from "../utils/fs.js";
 import { runScript } from "../utils/packageManager.js";
 import { CORE_MODULES } from "../core-manifest.js";
 import { readConvexDir } from "../project/disk.js";
-import { installedVersion, loadInstalledCore, loadThemeData, type InstalledCore } from "../project/introspect.js";
+import { coreSupportsAuthConfig, installedVersion, loadInstalledCore, loadThemeData, type InstalledCore } from "../project/introspect.js";
 import { themeSource, type ThemeData } from "../project/convex.js";
 import { CONNECTOR_COMPONENT, MCP_VERSION } from "../project/files.js";
 import { formatPlan, planUpdate, type PackageBump, type UpdatePlan } from "../project/update.js";
@@ -50,7 +50,7 @@ function latestVersion(runner: Runner, cwd: string, pkg: string, tag?: string): 
 }
 
 /** Monta o plano com o que está instalado agora. */
-export async function computeUpdatePlan(projectDir: string, deps: UpdateDeps, target?: string): Promise<{ plan: UpdatePlan; core: InstalledCore | null }> {
+export async function computeUpdatePlan(projectDir: string, deps: UpdateDeps, target?: string, installed = false): Promise<{ plan: UpdatePlan; core: InstalledCore | null }> {
   const runner = deps.runner ?? defaultRun;
   const state = readState(projectDir);
   const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
@@ -79,6 +79,8 @@ export async function computeUpdatePlan(projectDir: string, deps: UpdateDeps, ta
     migrations: core?.migrations ?? [],
     fromVersion: state.version,
     ejected: ejectedStatus(projectDir, state).map((e) => ({ tipo: e.tipo, status: e.status, arquivo: e.entry.arquivo, ...(e.original && { original: e.original }) })),
+    // Antes de instalar a versão nova vale o que ela terá (o plano mostrado); depois, o que está instalado.
+    ...(installed && { authConfigSupported: coreSupportsAuthConfig(projectDir) }),
     themeFile: themeSource(await (deps.loadTheme ?? loadThemeData)(projectDir, themePkg)),
   });
   return { plan, core };
@@ -157,7 +159,7 @@ export async function runUpdate(argv: string[], deps: UpdateDeps): Promise<void>
   }
 
   // 2. convex/ com as funções do núcleo agora instalado.
-  const after = await computeUpdatePlan(projectDir, deps, args.values.para);
+  const after = await computeUpdatePlan(projectDir, deps, args.values.para, true);
   writeFiles(projectDir, after.plan.files);
   for (const p of after.plan.convex.remove) rmSync(join(projectDir, p), { force: true });
   const coreVersion = after.core?.version ?? installedVersion(projectDir, "@rubrica/core") ?? state.version;

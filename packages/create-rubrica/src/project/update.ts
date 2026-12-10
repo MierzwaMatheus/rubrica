@@ -3,6 +3,7 @@
  * Puro: recebe o que está no disco e no pacote instalado e devolve o que fazer.
  */
 import type { CoreMigration } from "./introspect.js";
+import { AUTH_CONFIG_SOURCE, AUTH_CONFIG_TODO, classifyAuthConfig } from "./auth.js";
 import { convexFiles, convexOwnedFiles, GENERATED_HEADER, THEME_FILE } from "./convex.js";
 
 export interface PackageBump {
@@ -26,6 +27,8 @@ export interface UpdatePlanInput {
   ejected: { tipo: string; status: "igual" | "mudou" | "sumiu"; arquivo: string; original?: string }[];
   /** `convex/rubrica.theme.ts` com o tema instalado (só depois de instalar a versão nova). */
   themeFile?: string;
+  /** O núcleo que vai ficar instalado exporta o `auth-config` (padrão: sim). Sem ele, o `auth.config.ts` não muda. */
+  authConfigSupported?: boolean;
 }
 
 /**
@@ -83,9 +86,16 @@ export function planUpdate(input: UpdatePlanInput): UpdatePlan {
     .filter(([path, content]) => path.startsWith("convex/rubrica/") && content.startsWith(GENERATED_HEADER) && !(path in generated))
     .map(([path]) => path);
   const owned = convexOwnedFiles();
-  const keepOwned = Object.keys(owned).filter((p) => p in input.convexOnDisk);
+  // `auth.config.ts` é do projeto, mas o idêntico ao modelo antigo vira o novo (modo GateKey); o personalizado só recebe a instrução.
+  const authPath = "convex/auth.config.ts";
+  const authStatus = input.authConfigSupported === false ? "novo" : classifyAuthConfig(input.convexOnDisk[authPath]);
+  const rewriteAuth = authStatus === "antigo";
+  if (authStatus === "personalizado") manual.push({ path: authPath, todo: AUTH_CONFIG_TODO });
+  const keepOwned = Object.keys(owned).filter((p) => p in input.convexOnDisk && !(rewriteAuth && p === authPath));
   const files: Record<string, string> = {};
-  for (const p of [...write, ...create]) files[p] = generated[p]!;
+  if (rewriteAuth) write.push(authPath);
+  for (const p of [...write, ...create]) if (p in generated) files[p] = generated[p]!;
+  if (rewriteAuth) files[authPath] = AUTH_CONFIG_SOURCE;
   for (const [p, content] of Object.entries(owned)) if (!(p in input.convexOnDisk)) {
     files[p] = content;
     create.push(p);

@@ -59,6 +59,19 @@ npx convex env set NOME valor --prod     # no banco de produção
 | `OPENROUTER_RESUME_MODELS` | Opcional. Os três modelos do currículo por vaga |
 | `MCP_CONSENT_URL` | Opcional. Endereço da página em que a pessoa autoriza um app de IA (plugin Conector de IA). Por padrão é `SITE_URL` + `/admin/conectar`; mude só para testar no computador (`http://localhost:4321/admin/conectar`, no banco de desenvolvimento) |
 
+### Login pelo GateKey
+
+Só quando o painel entra pelo [GateKey](./login-gatekey.md). Sem `RUBRICA_AUTH`, vale a senha e nenhuma das outras é lida. O `setup` e o `config --auth gatekey` gravam; o `publicar` leva para a produção. Mudou alguma, publique o backend de novo (`npx convex dev --once`): o `convex/auth.config.ts` é lido na publicação.
+
+| Variável | Para quê |
+|---|---|
+| `RUBRICA_AUTH` | `gatekey` liga o login pelo GateKey. Vazia ou `password`: login por senha (o padrão) |
+| `GATEKEY_ISSUER` | Obrigatória no modo gatekey. Endereço do GateKey, igual ao `iss` dos tokens (ex.: `https://auth.mmlo.app/t/mmlo`) |
+| `GATEKEY_CLIENT_ID` | Obrigatória no modo gatekey. Id do app do site no GateKey |
+| `GATEKEY_SERVER_SECRET` | **Segredo.** Credencial de servidor do app: sem ela, a tela Usuários e o conector de IA não conseguem falar com o GateKey. Só no Convex, nunca em arquivo |
+| `GATEKEY_JWKS_URL` | Opcional. Onde o Convex lê as chaves públicas, se não for `<issuer>/jwks` (flag `--gatekey-jwks-url`) |
+| `GATEKEY_SERVER_BASE` | Opcional. Base das chamadas de servidor a servidor (`/token` e `/api/v1`), se não for o `issuer` (flag `--gatekey-server-base`) |
+
 ### Pagamentos (Asaas)
 
 | Variável | Para quê |

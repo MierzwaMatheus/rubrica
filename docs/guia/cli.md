@@ -60,7 +60,17 @@ Gera o projeto: `@rubrica/core` e o tema, `astro.config.ts`, o `convex/` de reex
 npx create-rubrica setup
 ```
 
-Interativo; **quem roda é você**, porque pede a senha e as chaves. Liga o projeto ao Convex de desenvolvimento, grava as chaves de login e as variáveis do backend, cria o usuário `root` (a senha é digitada ali, nunca passa por um agente), monta o conteúdo inicial pela receita do tema e pergunta as integrações (Telegram, e-mail, OpenRouter, Asaas, deploy hook). É seguro rodar de novo: ele só completa o que falta.
+Interativo; **quem roda é você**, porque pede a senha e as chaves. Liga o projeto ao Convex de desenvolvimento, grava as chaves de login e as variáveis do backend, pergunta **como se entra no painel** (senha, o padrão, ou [GateKey](./login-gatekey.md)), cria o usuário `root` (a senha é digitada ali, nunca passa por um agente), monta o conteúdo inicial pela receita do tema e pergunta as integrações (Telegram, e-mail, OpenRouter, Asaas, deploy hook). É seguro rodar de novo: ele só completa o que falta.
+
+No modo GateKey o `setup` **não cria o root com senha**: grava as variáveis no Convex, publica o login e mostra o que quem administra o GateKey precisa cadastrar (app público, endereços de retorno, logout em segundo plano, segredo com escopos de gestão, perfil `root` para você) e o esquema de acesso em JSON, pronto para colar. Sem terminal, use as opções:
+
+| Opção | O que faz |
+|---|---|
+| `--auth senha\|gatekey` | Escolhe o login do painel (sem a opção, pergunta no terminal; senha é o padrão) |
+| `--gatekey-issuer <endereço>` | Endereço do GateKey (`https://auth.mmlo.app/t/mmlo`) |
+| `--gatekey-client-id <id>` | Id do app do site no GateKey |
+| `--gatekey-secret-stdin` | Lê o segredo de servidor da entrada padrão (`echo "$SEGREDO" \| npx create-rubrica setup ...`). O segredo só vai para o Convex |
+| `--gatekey-jwks-url <url>`, `--gatekey-server-base <url>` | Só se o GateKey tiver o JWKS ou a base de servidor fora do padrão |
 
 ## config
 
@@ -79,6 +89,7 @@ Sem opções e num terminal, pergunta o que mudar. Com opções, muda direto:
 | `--idiomas <lista>`, `--idioma-principal <código>` | Idiomas ([Idiomas](./idiomas.md)) |
 | `--plugins <lista>` | Liga e desliga plugins: `+blog,-resume`. Sem sinal, liga |
 | `--analytics <script>`, `--analytics-id <id>` | Liga o Umami e libera a origem na CSP. `--analytics desligar` desliga |
+| `--auth senha\|gatekey` | Login do painel. Com `gatekey`: `--gatekey-issuer`, `--gatekey-client-id` e, se quiser gravar o segredo, `--gatekey-secret-stdin` (as mesmas do `setup`). Trocar para GateKey **não apaga nada**, mas avisa que os usuários existentes precisam ser migrados ([guia](./login-gatekey.md#migrar-os-usuários-existentes)) |
 | `--producao` | Grava também no Convex de **produção** (pede confirmação) |
 | `--sem-instalar` | Não roda a instalação ao trocar de tema |
 | `-y`, `--yes` | Não pergunta |
@@ -99,7 +110,7 @@ npx create-rubrica publicar
 npx create-rubrica senha
 ```
 
-Troca a senha do painel (esqueceu, ou o login ficou bloqueado). Pergunta se é no site publicado ou no do computador. **Sempre você roda**: a senha nunca passa por um agente.
+Troca a senha do painel (esqueceu, ou o login ficou bloqueado). Pergunta se é no site publicado ou no do computador. **Sempre você roda**: a senha nunca passa por um agente. Num site com [login pelo GateKey](./login-gatekey.md), o comando só explica que as senhas são geridas lá e sai.
 
 ## update
 

@@ -175,7 +175,7 @@ export function applyConfigChange(current: RubricaState, change: ConfigChange): 
     else state.auth = next;
     if (before.mode === "senha" && next.mode === "gatekey") {
       warnings.push(
-        `O login do painel passa a ser pelo GateKey. Quem já tem conta (e-mail e senha) precisa ser migrado para o GateKey; nada foi apagado: as contas e o histórico continuam aqui e, no primeiro login, a conta do GateKey é ligada à de mesmo e-mail. Passo a passo (importação de usuários): ${GATEKEY_GUIDE_URL}#migrar-usuarios-existentes`,
+        `O login do painel passa a ser pelo GateKey. Quem já tem conta (e-mail e senha) precisa ser migrado para o GateKey; nada foi apagado: as contas e o histórico continuam aqui e, no primeiro login, a conta do GateKey é ligada à de mesmo e-mail. Passo a passo (importação de usuários): ${GATEKEY_GUIDE_URL}#migrar-os-usuários-existentes`,
       );
     } else if (before.mode === "gatekey" && next.mode === "senha") {
       warnings.push("O login do painel volta a ser por senha. Quem só entrava pelo GateKey ainda não tem senha: crie ou troque com npx create-rubrica senha.");

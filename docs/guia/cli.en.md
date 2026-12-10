@@ -60,7 +60,17 @@ Generates the project: `@rubrica/core` and the theme, `astro.config.ts`, the re-
 npx create-rubrica setup
 ```
 
-Interactive; **you run it**, because it asks for the password and keys. It connects the project to the development Convex, writes the login keys and backend variables, creates the `root` user (the password is typed there and never goes through an agent), builds the initial content from the theme recipe and asks about the integrations (Telegram, email, OpenRouter, Asaas, deploy hook). It is safe to run again: it only completes what is missing.
+Interactive; **you run it**, because it asks for the password and keys. It connects the project to the development Convex, writes the login keys and backend variables, asks **how people sign in to the panel** (password, the default, or [GateKey](./login-gatekey.en.md)), creates the `root` user (the password is typed there and never goes through an agent), builds the initial content from the theme recipe and asks about the integrations (Telegram, email, OpenRouter, Asaas, deploy hook). It is safe to run again: it only completes what is missing.
+
+In GateKey mode `setup` **does not create a root with a password**: it writes the variables to Convex, publishes the login and prints what whoever runs GateKey must register (public app, return addresses, back-channel logout, a secret with management scopes, the `root` profile for you) and the access schema as JSON, ready to paste. Without a terminal, use the options:
+
+| Option | What it does |
+|---|---|
+| `--auth senha\|gatekey` | Picks the panel sign-in (without it, asks in the terminal; password is the default) |
+| `--gatekey-issuer <address>` | The GateKey address (`https://auth.mmlo.app/t/mmlo`) |
+| `--gatekey-client-id <id>` | The site's app id in GateKey |
+| `--gatekey-secret-stdin` | Reads the server secret from standard input (`echo "$SECRET" \| npx create-rubrica setup ...`). The secret only goes to Convex |
+| `--gatekey-jwks-url <url>`, `--gatekey-server-base <url>` | Only if GateKey's JWKS or server base is not at the default |
 
 ## config
 
@@ -79,6 +89,7 @@ With no options and in a terminal, it asks what to change. With options, it chan
 | `--idiomas <list>`, `--idioma-principal <code>` | Languages ([Languages](./idiomas.md)) |
 | `--plugins <list>` | Turns plugins on and off: `+blog,-resume`. Without a sign, turns on |
 | `--analytics <script>`, `--analytics-id <id>` | Turns Umami on and allows the origin in the CSP. `--analytics desligar` turns it off |
+| `--auth senha\|gatekey` | Panel sign-in. With `gatekey`: `--gatekey-issuer`, `--gatekey-client-id` and, to store the secret, `--gatekey-secret-stdin` (same as `setup`). Switching to GateKey **deletes nothing**, but warns that existing users must be migrated ([guide](./login-gatekey.en.md#migrating-existing-users)) |
 | `--producao` | Also writes to the **production** Convex (asks for confirmation) |
 | `--sem-instalar` | Does not run the install when switching theme |
 | `-y`, `--yes` | Does not ask |
@@ -99,7 +110,7 @@ npx create-rubrica publicar
 npx create-rubrica senha
 ```
 
-Changes the panel password (forgotten, or the login got blocked). It asks whether it is on the published site or on your computer's. **You always run it**: the password never goes through an agent.
+Changes the panel password (forgotten, or the login got blocked). It asks whether it is on the published site or on your computer's. **You always run it**: the password never goes through an agent. On a site with [GateKey sign-in](./login-gatekey.en.md), the command only explains that passwords are managed there and exits.
 
 ## update
 

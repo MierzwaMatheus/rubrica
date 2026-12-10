@@ -16,7 +16,7 @@ import {
   normalizeEmail,
   requireRole,
 } from "./auth";
-import { emailOf, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
+import { emailOf, gatekeyConfig, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
 import { connectorAccess, gatekeyApi, listAll, roleOfRow, userPath, type ConnectorAccess, type GrantsRow, type InviteResult, type InviteRow } from "./lib/gatekeyApi";
 import { logAudit, logUserAction } from "./audit";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, ref, type Id, type MutationCtx } from "./server";
@@ -200,6 +200,20 @@ function assertNotSelf(sub: string | null, gatekeyUserId: string, message: strin
 
 export function usersFunctions() {
   return {
+    /**
+     * Como entrar neste site (pública: o painel e o `rubrica mcp login` leem antes do
+     * login). No modo gatekey, só o que o navegador já vê: issuer, app e a página da conta.
+     */
+    authConfig: query({
+      args: {},
+      handler: async (): Promise<{ mode: "password" } | { mode: "gatekey"; issuer: string; clientId: string; accountUrl: string }> => {
+        if (!isGateKeyMode()) return { mode: "password" };
+        const { issuer, clientId } = gatekeyConfig();
+        const accountUrl = process.env.GATEKEY_ACCOUNT_URL?.trim() || `${new URL(issuer).origin}/conta`;
+        return { mode: "gatekey", issuer, clientId, accountUrl };
+      },
+    }),
+
     /** Sem nenhum root ainda: o painel mostra a tela de primeiro acesso (rodar o `setup`). */
     isSetupRequired: query({
       args: {},

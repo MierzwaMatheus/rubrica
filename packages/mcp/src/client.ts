@@ -15,17 +15,9 @@ export interface RubricaClient {
   upload(url: string, bytes: Uint8Array, contentType: string): Promise<{ storageId: string }>;
 }
 
-export type ErrorKind = "auth" | "forbidden" | "scope" | "missing-function" | "validation" | "server" | "network";
+import { RubricaError, type ErrorKind } from "./errors";
 
-export class RubricaError extends Error {
-  constructor(
-    message: string,
-    readonly kind: ErrorKind = "server",
-  ) {
-    super(message);
-    this.name = "RubricaError";
-  }
-}
+export { RubricaError, type ErrorKind };
 
 /** Tira o ruído do Convex (id da requisição, "Uncaught Error", pilha) e deixa a mensagem. */
 export function cleanErrorMessage(raw: string): string {

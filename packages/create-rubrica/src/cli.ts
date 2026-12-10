@@ -58,7 +58,7 @@ export async function runCli(rawArgv: string[], cwd: string): Promise<void> {
       }
       case "setup": {
         const { runSetup } = await import("./commands/setup.js");
-        await runSetup({ cwd });
+        await runSetup({ cwd, argv: rest });
         break;
       }
       case "config": {

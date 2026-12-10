@@ -16,9 +16,12 @@ import { generateJwtKeys } from "../utils/generateJwtKeys.js";
 import { normalizeEmail, validateEmail } from "../utils/normalize.js";
 import { validatePassword } from "../utils/password.js";
 import { loadThemeRecipe } from "../project/introspect.js";
-import { findProjectDir, readState, settingsFromState, type RubricaState } from "../state.js";
+import { authOf, findProjectDir, readState, settingsFromState, updateState, type RubricaState } from "../state.js";
+import { parseArgs } from "../utils/args.js";
+import { coreSupportsAuthConfig, installedVersion } from "../project/introspect.js";
+import { applyAuthEnv, askAuthRequest, AUTH_ARGS, authRequestFromArgs, checkAuthRequest, ensureAuthConfigFile, hasServerSecret, resolveAuthChoice, showGatekeyGuide, type AuthChoice } from "./auth-choice.js";
 import { themePackage } from "../themes.js";
-import { ask, askSecret, Cancelled, confirm, log, note, outro, spinner } from "../ui.js";
+import { ask, askSecret, Cancelled, canAsk, confirm, log, note, outro, spinner } from "../ui.js";
 import { track } from "../telemetry.js";
 import { runScript } from "../utils/packageManager.js";
 import { projectPackageManager } from "../utils/fs.js";
@@ -91,6 +94,10 @@ export interface SetupDeps {
   randomBytes?: (n: number) => Buffer;
   generateKeys?: typeof generateJwtKeys;
   loadRecipe?: typeof loadThemeRecipe;
+  /** Opções do login: `--auth gatekey --gatekey-issuer ... --gatekey-client-id ... --gatekey-secret-stdin`. */
+  argv?: string[];
+  /** Lê o segredo de servidor da entrada padrão (testes trocam). */
+  readStdin?: () => Promise<string>;
 }
 
 /** Grava as chaves do login só se ainda não existem (gerar de novo derruba todas as sessões). */
@@ -151,6 +158,16 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   const state = readState(projectDir);
   const randomBytes = deps.randomBytes ?? ((n: number) => nodeCrypto.randomBytes(n));
 
+  // Opções do login conferidas antes de tocar no Convex.
+  const authRequest = authRequestFromArgs(parseArgs(deps.argv ?? [], { values: AUTH_ARGS.values, flags: AUTH_ARGS.flags }));
+  const currentAuth = authOf(state);
+  const interactive = canAsk();
+  if (authRequest) checkAuthRequest(authRequest, currentAuth, interactive);
+  const wantsGatekey = authRequest?.mode === "gatekey" || (!authRequest && currentAuth.mode === "gatekey");
+  if (wantsGatekey && installedVersion(projectDir, "@rubrica/core") && !coreSupportsAuthConfig(projectDir)) {
+    throw new Cancelled("O @rubrica/core instalado ainda não tem o login pelo GateKey. Atualize com npx create-rubrica update e rode o setup de novo.");
+  }
+
   // 1. Convex de desenvolvimento.
   if (!readEnvLocal(projectDir).CONVEX_DEPLOYMENT) {
     log.info("Ligando o projeto ao Convex (o backend). Se pedir, faça login no navegador.");
@@ -188,11 +205,41 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
   ensureBaseEnv(ctx, state, randomBytes, true);
   if (!newKeys) log.info("As chaves do login já existiam: quem estava logado continua logado.");
 
-  // 3. Root.
+  // 3. Login do painel (senha ou GateKey) e root.
   const status = seedStatus(ctx);
   if (!status) log.warn("O backend instalado ainda não tem rubrica/seed (núcleo antigo?). Atualize com npx create-rubrica update e rode o setup de novo.");
+  let request = authRequest;
+  if (!request && currentAuth.mode === "gatekey") request = { mode: "gatekey" };
+  else if (!request && !state.auth && !status?.hasRoot && interactive) request = await askAuthRequest(currentAuth);
+  let authChoice: AuthChoice | undefined;
+  if (request?.mode === "gatekey") {
+    const hasSecret = hasServerSecret(ctx);
+    authChoice = await resolveAuthChoice(request, currentAuth, { interactive, ...(deps.readStdin && { readStdin: deps.readStdin }), hasSecret, keepSecret: !authRequest && hasSecret });
+  } else if (request?.mode === "senha" && state.auth) {
+    authChoice = { mode: "senha" };
+  }
+  if (authChoice) {
+    applyAuthEnv(ctx, authChoice);
+    updateState(projectDir, { auth: authChoice.mode === "gatekey" ? { mode: "gatekey", issuer: authChoice.issuer, clientId: authChoice.clientId } : { mode: "senha" } });
+  }
+  if (authChoice?.mode === "gatekey") {
+    ensureAuthConfigFile(projectDir);
+    // O auth.config.ts é lido na publicação: sobe de novo para o Convex ver as variáveis.
+    const s = spinner();
+    s.start("Publicando o login do GateKey no Convex de desenvolvimento...");
+    try {
+      runner("npx", ["convex", "dev", "--once"], { cwd: projectDir });
+      s.stop("Login do GateKey publicado.");
+    } catch (err) {
+      s.stop("O envio falhou.");
+      throw new Error(`O Convex recusou o backend:\n${tail(errorOutput(err))}`);
+    }
+  }
+  const gatekey = authChoice?.mode === "gatekey";
   let adminEmail = "";
-  if (status?.hasRoot) {
+  if (gatekey) {
+    log.info("Neste site o painel entra pelo GateKey: o primeiro acesso é de quem recebe o perfil root lá.");
+  } else if (status?.hasRoot) {
     log.info("O painel já tem um root; o login continua o mesmo. Para trocar a senha: npx create-rubrica senha");
   } else if (status) {
     try {
@@ -239,12 +286,14 @@ export async function runSetup(deps: SetupDeps): Promise<void> {
     }
   }
 
+  if (authChoice?.mode === "gatekey") showGatekeyGuide(projectDir, state, { mode: "gatekey", issuer: authChoice.issuer, clientId: authChoice.clientId });
+
   await track(projectDir, "setup", { veioDoCreate: deps.newProject !== undefined, rootNovo: adminEmail !== "", integracoes: [...enabled] }, { notice: (m) => log.info(m) });
 
   outro(
     [
       "Pronto!",
-      `  Painel: /admin${adminEmail ? ` (${adminEmail})` : ""}`,
+      gatekey ? "  Painel: /admin, entrando pelo GateKey" : `  Painel: /admin${adminEmail ? ` (${adminEmail})` : ""}`,
       `  Abrir o site: ${runScript(projectPackageManager(projectDir), "dev")} (e ${runScript(projectPackageManager(projectDir), "dev:convex")} em outro terminal)`,
       "  Colocar no ar (Vercel): npx create-rubrica publicar",
     ].join("\n"),

@@ -1,0 +1,3 @@
+export { createGateKeyAuthConfig, gateKeyAuthProvider, GateKeyAuthError, getAccessFromIdentity, GateKeyLogoutTokenError, hasAccess, isTokenRevoked, requireAccess, requireAuth, verifyLogoutToken, type GateKeyLogoutClaims, type RevocationRecord, type VerifyLogoutTokenOptions, type ConvexAuthCtxLike, type ConvexUserIdentityLike, type DimensionMatch, type GateKeyAccessSummary, type GateKeyAuthConfigOptions, type GateKeyAuthErrorCode, type GateKeyAuthProviderOptions, type GateKeyCustomJwtProvider, type GateKeyGrant, type GateKeyGrantDimension, type ParsedGateKeyAccess, type RequireAccessOptions, } from "./server";
+export { useConvexAuthFromGateKey, type ConvexAuthFromGateKey } from "./react";
+//# sourceMappingURL=index.d.ts.map

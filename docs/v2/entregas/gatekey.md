@@ -5,6 +5,11 @@ MCP) e `gatekey-cli.md` (create-rubrica). Senha continua o padrão; `RUBRICA_AUT
 modo GateKey, em que papel, suspensão e senha moram no GateKey e o root gerencia a equipe pelo
 painel do Rubrica (a API de gestão do GateKey faz o resto).
 
+## SDKs do GateKey
+`@gatekey/react` e `@gatekey/convex` não estão no npm: o `@rubrica/core` aponta para os arquivos da
+Release `sdk-v0.2.1` do repositório público do GateKey. Nova versão dos SDKs = nova Release e troca
+do endereço aqui.
+
 ## Ajuste na integração
 - Papel do conector de IA só vale em token emitido pelo próprio Convex do site (`CONVEX_SITE_URL`);
   antes, qualquer identidade `via: "mcp"` podia trazer um papel.
@@ -15,8 +20,6 @@ suspender/reativar, convite com e sem conta, revogar convite, remover acesso e `
 pelo navegador: ok.
 
 ## Fora / pendente
-- Os SDKs do GateKey entram por `vendor/*.tgz` + `pnpm.overrides` até `@gatekey/react` e
-  `@gatekey/convex` 0.2.1 estarem no npm; tirar os overrides antes do release.
 - e2e do create-rubrica "os tipos do projeto passam (pnpm check)" falha; segundo o agente, já falhava
   na base.
 - O root não recebe `managesUsers` no GateKey: o painel do Rubrica já cobre a gestão da equipe.

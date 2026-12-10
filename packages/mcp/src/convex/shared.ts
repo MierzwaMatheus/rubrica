@@ -6,6 +6,9 @@ export const AI_CONNECTOR_PLUGIN = "ai-connector";
 /** Caminho do endpoint no `.convex.site` do projeto. */
 export const MCP_PATH = "/mcp";
 
+/** Caminho da página temporária de upload de imagem pelo navegador. */
+export const UPLOAD_PATH = "/mcp/upload";
+
 export const READ_SCOPE = "rubrica:read";
 export const WRITE_SCOPE = "rubrica:write";
 

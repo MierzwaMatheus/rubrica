@@ -153,7 +153,7 @@ export class Runtime implements RuntimeApi {
 
   /** Conexão só de leitura (sem o escopo de gravação) não vê as ferramentas que gravam. */
   private scopeAllows(tool: ToolDef): boolean {
-    return !tool.write || !this.remote || this.remote.canWrite;
+    return (!tool.write && !tool.access.writeScope) || !this.remote || this.remote.canWrite;
   }
 
   toolNames(): string[] {

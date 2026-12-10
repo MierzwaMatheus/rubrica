@@ -94,29 +94,99 @@ export const mediaTools: ToolDef[] = [
     },
   },
   {
+    name: "media_prepare_upload",
+    title: "Preparar envio de imagem",
+    description:
+      "Gera os links temporários para subir uma imagem local sem passar o arquivo em base64 pela conversa. Devolve `uploadUrl` + exemplo de `curl` (para agentes com terminal subirem direto do disco e depois chamarem `media_upload` com `storageId`) e, no conector online, `browserUrl` (um link temporário de 15 minutos para a pessoa arrastar a imagem no navegador quando não há terminal).",
+    access: { permission: "media", writeScope: true },
+    input: ({ state }) => ({
+      type: "object",
+      properties: {
+        name: prop.string("Nome na biblioteca (opcional; já vem preenchido no link do navegador)."),
+        folder: prop.string('Pasta, ex.: "/blog" (opcional; padrão "/").'),
+        alt: localizedSchema({ locales: siteLocales(state) }, "Texto alternativo por idioma (opcional; já fica salvo no link do navegador)."),
+      },
+      additionalProperties: false,
+    }),
+    async handler(args: { name?: string; folder?: string; alt?: Record<string, string> }, ctx) {
+      const uploadUrl = await ctx.client.mutation<string>("rubrica/media:generateUploadUrl", {});
+      const browser = ctx.runtime.remote?.createUploadUrl?.({
+        ...(args.name ? { name: args.name } : {}),
+        ...(args.folder ? { folder: args.folder } : {}),
+        ...(args.alt && Object.keys(args.alt).length ? { alt: args.alt } : {}),
+      });
+      return {
+        uploadUrl,
+        curl: `curl -sS -X POST -H "Content-Type: image/png" --data-binary @CAMINHO_DO_ARQUIVO "${uploadUrl}"`,
+        ...(browser ? { browserUrl: browser.browserUrl, expiresInMinutes: browser.expiresInMinutes } : {}),
+        next: browser
+          ? "Com terminal: rode o curl (ajustando o Content-Type e o caminho do arquivo), pegue o storageId do JSON devolvido e chame media_upload com storageId. Sem terminal (chat web): mande browserUrl para a pessoa enviar a imagem pelo navegador; depois chame media_list para usar a imagem pronta."
+          : "Rode o curl (ajustando o Content-Type e o caminho do arquivo), pegue o storageId do JSON devolvido e chame media_upload com storageId.",
+      };
+    },
+  },
+  {
     name: "media_upload",
     title: "Subir imagem",
     description:
-      "Sobe uma imagem para a biblioteca (PNG, JPG, WebP, AVIF, GIF ou SVG, até 20 MB; o tipo é conferido pelo conteúdo), a partir de um caminho local, de um link (`url`) ou do conteúdo em base64. Devolve `image`, o objeto pronto para campos de imagem. Escreva sempre o `alt`, descrevendo a imagem, por idioma.",
+      "Sobe uma imagem para a biblioteca (PNG, JPG, WebP, AVIF, GIF ou SVG, até 20 MB; o tipo é conferido pelo conteúdo), a partir de um caminho local, de um `storageId` vindo de `media_prepare_upload`, de um link (`url`) ou de `base64` (só para arquivos bem pequenos, como SVG). Devolve `image`, o objeto pronto para campos de imagem. Escreva sempre o `alt`, descrevendo a imagem, por idioma.",
     access: { permission: "media" },
     write: true,
     input: ({ state, remote }) => ({
       type: "object",
       properties: {
         ...(remote ? {} : { path: prop.string("Caminho do arquivo nesta máquina (absoluto ou relativo à pasta do agente).") }),
+        storageId: prop.string("ID devolvido pelo upload direto para o `uploadUrl` de `media_prepare_upload`. Preferido no conector online para arquivos locais."),
         url: prop.string("Link público da imagem (https://...). O servidor baixa a imagem."),
-        base64: prop.string('Conteúdo da imagem em base64 (pode vir como "data:image/png;base64,..."). Use quando a imagem não tem link público.'),
+        base64: prop.string('Conteúdo da imagem em base64 (só para arquivos bem pequenos como SVG; para PNG/JPG/WebP locais no conector online, use `media_prepare_upload`).'),
         name: prop.string("Nome na biblioteca. Padrão: o nome do arquivo."),
         folder: prop.string('Pasta, ex.: "/blog" (letras, números, _ - e espaço; até 6 níveis). Padrão: "/".'),
         alt: localizedSchema({ locales: siteLocales(state) }, "Texto alternativo, descrevendo o que a imagem mostra (sem \"imagem de\")."),
+        width: { type: "integer", minimum: 1, maximum: 20000, description: "Largura em pixels (opcional, usado com `storageId`)." },
+        height: { type: "integer", minimum: 1, maximum: 20000, description: "Altura em pixels (opcional, usado com `storageId`)." },
       },
       additionalProperties: false,
     }),
-    async handler(args: { path?: string; url?: string; base64?: string; name?: string; folder?: string; alt?: Record<string, string> }, ctx) {
-      const sources = [args.path, args.url, args.base64].filter((v) => v !== undefined).length;
-      const options = ctx.runtime.remote ? "`url` ou `base64`" : "`path`, `url` ou `base64`";
+    async handler(
+      args: { path?: string; storageId?: string; url?: string; base64?: string; name?: string; folder?: string; alt?: Record<string, string>; width?: number; height?: number },
+      ctx,
+    ) {
+      const sources = [args.path, args.storageId, args.url, args.base64].filter((v) => v !== undefined).length;
+      const options = ctx.runtime.remote ? "`storageId`, `url` ou `base64`" : "`path`, `storageId`, `url` ou `base64`";
       if (sources !== 1) throw new ToolInputError(`Informe ${sources === 0 ? "a imagem" : "só uma origem"}: ${options}.`);
-      if (args.path !== undefined && ctx.runtime.remote) throw new ToolInputError("O conector online não lê arquivos do computador: use `url` ou `base64`.");
+      if (args.path !== undefined && ctx.runtime.remote) throw new ToolInputError("O conector online não lê arquivos do computador: use `media_prepare_upload` + `storageId`, ou `url`.");
+      const warnings: string[] = [];
+      if (!args.alt || Object.keys(args.alt).length === 0) warnings.push("Sem `alt`: descreva a imagem (acessibilidade e SEO). Dá para preencher depois no campo de imagem.");
+
+      if (args.storageId !== undefined) {
+        const storageId = args.storageId.trim();
+        if (!storageId) throw new ToolInputError("Informe um `storageId` válido.");
+        const name = (args.name ?? "imagem").trim() || "imagem";
+        const folder = args.folder ?? "/";
+        return commit(ctx, {
+          summary: `Registrar ${name}${args.width && args.height ? ` (${args.width}x${args.height})` : ""} em ${folder}.`,
+          changes: diffValues(undefined, { name, folder, ...(args.alt ? { alt: args.alt } : {}) }, siteLocales(ctx.state)),
+          warnings,
+          info: { storageId, ...(args.width ? { width: args.width } : {}), ...(args.height ? { height: args.height } : {}) },
+          apply: async () => {
+            const saved = await ctx.client
+              .mutation<{ id: string; url: string | null }>("rubrica/media:save", {
+                storageId,
+                name,
+                ...(args.folder ? { folder: args.folder } : {}),
+                ...(args.alt ? { alt: args.alt } : {}),
+                ...(args.width ? { width: args.width } : {}),
+                ...(args.height ? { height: args.height } : {}),
+              })
+              .catch((e: unknown) => {
+                if (e instanceof RubricaError) throw new RubricaError(`Não consegui registrar a imagem na biblioteca: ${e.message}`, e.kind);
+                throw e;
+              });
+            return { id: saved.id, image: toImage({ url: saved.url, storageId, alt: args.alt, width: args.width, height: args.height }) };
+          },
+        });
+      }
+
       let file: string;
       let bytes: Uint8Array;
       if (args.path !== undefined) {
@@ -146,8 +216,6 @@ export const mediaTools: ToolDef[] = [
         throw e;
       }
       const name = (args.name ?? basename(file)).trim() || "imagem";
-      const warnings: string[] = [];
-      if (!args.alt || Object.keys(args.alt).length === 0) warnings.push("Sem `alt`: descreva a imagem (acessibilidade e SEO). Dá para preencher depois no campo de imagem.");
       return commit(ctx, {
         summary: `Subir ${name} (${meta.contentType}, ${(bytes.length / 1024).toFixed(0)} KB${meta.width ? `, ${meta.width}x${meta.height}` : ""}) para ${args.folder ?? "/"}.`,
         changes: diffValues(undefined, { name, folder: args.folder ?? "/", ...(args.alt ? { alt: args.alt } : {}) }, siteLocales(ctx.state)),

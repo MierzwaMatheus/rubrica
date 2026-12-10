@@ -34,9 +34,10 @@ import {
   type RouteSpec,
 } from "convex/server";
 import { REMOTE_INSTRUCTIONS } from "../instructions";
-import { AI_CONNECTOR_PLUGIN, CONSENT_PATH, MCP_PATH, SCOPES } from "./shared";
+import { AI_CONNECTOR_PLUGIN, CONSENT_PATH, MCP_PATH, SCOPES, UPLOAD_PATH } from "./shared";
+import { renderUploadErrorPage, renderUploadPage } from "./uploadPage";
 
-export { AI_CONNECTOR_PLUGIN, CONSENT_PATH, MCP_PATH, READ_SCOPE, SCOPES, WRITE_SCOPE } from "./shared";
+export { AI_CONNECTOR_PLUGIN, CONSENT_PATH, MCP_PATH, READ_SCOPE, SCOPES, UPLOAD_PATH, WRITE_SCOPE } from "./shared";
 
 type Ctx = GenericActionCtx<GenericDataModel>;
 type Json = Record<string, unknown>;
@@ -205,9 +206,117 @@ export async function handleMcpRequest(ctx: Ctx, request: Request): Promise<Resp
   return handleLegacy(ctx, user, body, headerVersion);
 }
 
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPE = /^image\/(png|jpe?g|webp|avif|gif|svg\+xml)$/i;
+
+const UPLOAD_HTML_HEADERS: Record<string, string> = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data: https:; connect-src 'self'",
+};
+
+function safeDecode(value: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function parseDimension(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 20000 ? n : undefined;
+}
+
+async function callUploadRpc(ctx: Ctx, method: "upload/verify" | "upload/save", params: Json): Promise<{ result?: Json; error?: { code: number; message: string } }> {
+  const out = await ctx.runAction(RPC, {
+    userId: "_",
+    connectionId: "_",
+    scopes: [],
+    method,
+    params: JSON.stringify(params),
+  });
+  return JSON.parse(out) as { result?: Json; error?: { code: number; message: string } };
+}
+
+/** GET /mcp/upload?t=<ticket>: página temporária para enviar uma imagem pelo navegador. */
+export async function handleUploadGet(ctx: Ctx, request: Request): Promise<Response> {
+  const ticket = new URL(request.url).searchParams.get("t")?.trim() ?? "";
+  if (!ticket) {
+    return new Response(renderUploadErrorPage("Link de envio incompleto. Peça um novo link na conversa."), { status: 400, headers: UPLOAD_HTML_HEADERS });
+  }
+  const verified = await callUploadRpc(ctx, "upload/verify", { ticket });
+  if (verified.error || !verified.result) {
+    return new Response(renderUploadErrorPage(verified.error?.message ?? "Link de envio inválido ou expirado."), { status: 401, headers: UPLOAD_HTML_HEADERS });
+  }
+  const info = verified.result as { name?: string; folder?: string; alt?: Record<string, string>; expiresAt?: number };
+  return new Response(
+    renderUploadPage({
+      ticket,
+      ...(info.name ? { name: info.name } : {}),
+      ...(info.folder ? { folder: info.folder } : {}),
+      ...(info.alt ? { alt: info.alt } : {}),
+      expiresAt: info.expiresAt ?? Date.now() + 15 * 60_000,
+    }),
+    { status: 200, headers: UPLOAD_HTML_HEADERS },
+  );
+}
+
+/** POST /mcp/upload: recebe a imagem enviada pela página `/mcp/upload` e registra na biblioteca. */
+export async function handleUploadPost(ctx: Ctx, request: Request): Promise<Response> {
+  const auth = request.headers.get("Authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(auth);
+  const ticket = match?.[1]?.trim() ?? "";
+  if (!ticket) return json({ ok: false, error: "Link de envio ausente." }, 401, { "Cache-Control": "no-store" });
+
+  const contentType = (request.headers.get("Content-Type") ?? "").split(";")[0]?.trim() ?? "";
+  if (!ALLOWED_IMAGE_TYPE.test(contentType)) {
+    return json({ ok: false, error: "Envie uma imagem (PNG, JPG, WebP, AVIF, GIF ou SVG)." }, 415, { "Cache-Control": "no-store" });
+  }
+  const declared = Number(request.headers.get("Content-Length") ?? 0);
+  if (declared > MAX_UPLOAD_BYTES) {
+    return json({ ok: false, error: "Imagem acima de 20 MB." }, 413, { "Cache-Control": "no-store" });
+  }
+
+  // Confere o ticket antes de gravar qualquer byte no storage.
+  const verified = await callUploadRpc(ctx, "upload/verify", { ticket });
+  if (verified.error || !verified.result) {
+    return json({ ok: false, error: verified.error?.message ?? "Link de envio inválido ou expirado." }, 401, { "Cache-Control": "no-store" });
+  }
+
+  const blob = await request.blob();
+  if (blob.size === 0) return json({ ok: false, error: "O arquivo está vazio." }, 400, { "Cache-Control": "no-store" });
+  if (blob.size > MAX_UPLOAD_BYTES) return json({ ok: false, error: "Imagem acima de 20 MB." }, 413, { "Cache-Control": "no-store" });
+
+  const storageId = await ctx.storage.store(blob.type ? blob : new Blob([blob], { type: contentType }));
+  try {
+    const saved = await callUploadRpc(ctx, "upload/save", {
+      ticket,
+      storageId,
+      name: safeDecode(request.headers.get("X-File-Name")),
+      folder: safeDecode(request.headers.get("X-Folder")),
+      width: parseDimension(request.headers.get("X-Width")),
+      height: parseDimension(request.headers.get("X-Height")),
+    });
+    if (saved.error || !saved.result) {
+      await ctx.storage.delete(storageId).catch(() => {});
+      return json({ ok: false, error: saved.error?.message ?? "Não foi possível registrar a imagem." }, 400, { "Cache-Control": "no-store" });
+    }
+    return json(saved.result, 200, { "Cache-Control": "no-store" });
+  } catch (e) {
+    await ctx.storage.delete(storageId).catch(() => {});
+    console.error("[rubrica] upload POST", e);
+    return json({ ok: false, error: "Erro ao salvar a imagem na biblioteca." }, 500, { "Cache-Control": "no-store" });
+  }
+}
+
 /**
- * Rotas do conector no roteador HTTP do projeto: as do OAuth (do componente) e o
- * endpoint `/mcp` (daqui). O roteador não pode ter `httpPrefix`.
+ * Rotas do conector no roteador HTTP do projeto: as do OAuth (do componente), o
+ * endpoint `/mcp` e a página temporária de upload (`/mcp/upload`). O roteador não pode ter `httpPrefix`.
  */
 export function registerMcpRoutes(http: HttpRouter): void {
   const mcp = rubricaMcpServer();
@@ -225,6 +334,8 @@ export function registerMcpRoutes(http: HttpRouter): void {
   });
   http.route({ path: MCP_PATH, method: "DELETE", handler: httpActionGeneric(async () => new Response(null, { status: 405, headers: { Allow: "POST" } })) });
   http.route({ path: MCP_PATH, method: "OPTIONS", handler: httpActionGeneric(async () => new Response(null, { status: 204 })) });
+  http.route({ path: UPLOAD_PATH, method: "GET", handler: httpActionGeneric(handleUploadGet) });
+  http.route({ path: UPLOAD_PATH, method: "POST", handler: httpActionGeneric(handleUploadPost) });
 }
 
 type AnyCtx = { runQuery: Ctx["runQuery"] };

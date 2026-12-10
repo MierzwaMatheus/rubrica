@@ -121,3 +121,6 @@ export function gatekeyAdminGuide(input: { siteUrl: string; convexSiteUrl?: stri
     "Guia completo: https://userubrica.vercel.app/docs/guia/login-gatekey",
   ].join("\n");
 }
+
+/** Variáveis do GateKey que o `publicar` leva do computador para a produção. */
+export const GATEKEY_ENV_KEYS = ["RUBRICA_AUTH", "GATEKEY_ISSUER", "GATEKEY_CLIENT_ID", "GATEKEY_SERVER_SECRET", "GATEKEY_JWKS_URL", "GATEKEY_SERVER_BASE"] as const;

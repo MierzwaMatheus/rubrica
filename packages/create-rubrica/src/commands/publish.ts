@@ -13,7 +13,8 @@ import { convexEnvGet, convexEnvSet, type ConvexContext } from "../utils/convex.
 import { readEnvLocal } from "../utils/env.js";
 import { errorOutput, run as defaultRun, tail, type Runner } from "../utils/exec.js";
 import { generateJwtKeys } from "../utils/generateJwtKeys.js";
-import { findProjectDir, readState, updateState, type RubricaState } from "../state.js";
+import { authOf, findProjectDir, readState, updateState, type RubricaState } from "../state.js";
+import { GATEKEY_ENV_KEYS } from "../project/auth.js";
 import { Cancelled, confirm, ask, log, note, outro, spinner } from "../ui.js";
 import { track } from "../telemetry.js";
 import { applySeed, COPIED_TO_PRODUCTION, createRoot, ensureAuthKeys, ensureBaseEnv, seedStatus } from "./setup.js";
@@ -90,6 +91,22 @@ export async function runPublish(deps: PublishDeps): Promise<void> {
     }
   };
 
+  /** Modo GateKey: as variáveis do login vão do computador para a produção (só as que a produção ainda não tem). */
+  const syncGatekeyEnv = () => {
+    if (authOf(state).mode !== "gatekey") return;
+    const copied: string[] = [];
+    for (const key of GATEKEY_ENV_KEYS) {
+      const value = convexEnvGet(dev, key);
+      const current = value ? convexEnvGet(prod, key) : "";
+      // O segredo da produção só entra se faltar; o resto (modo, endereço, id do app) segue o computador.
+      if (!value || current === value || (current && key === "GATEKEY_SERVER_SECRET")) continue;
+      convexEnvSet(prod, key, value);
+      copied.push(key);
+    }
+    if (copied.length) log.info(`Levei para o site publicado o login do GateKey: ${copied.join(", ")}.`);
+    if (!convexEnvGet(prod, "GATEKEY_SERVER_SECRET")) log.warn("A produção está sem o segredo de servidor do GateKey (GATEKEY_SERVER_SECRET): a gestão de pessoas pelo painel não funciona. Rode npx create-rubrica config --auth gatekey --producao com --gatekey-secret-stdin.");
+  };
+
   /** Integrações ligadas no computador que ainda faltam na produção. */
   const syncIntegrations = () => {
     const copied: string[] = [];
@@ -147,6 +164,7 @@ export async function runPublish(deps: PublishDeps): Promise<void> {
     if (!(await confirm("Publicar de novo com as mudanças que você fez?", true))) throw new Cancelled(NOTHING);
     ensureLogin();
     syncIntegrations();
+    syncGatekeyEnv();
     syncBuildNotice();
     await configurePublishButton();
     deploy();
@@ -214,11 +232,13 @@ export async function runPublish(deps: PublishDeps): Promise<void> {
   await ensureAuthKeys(prod, deps.generateKeys);
   ensureBaseEnv(prod, prodState, randomBytes, false);
   syncIntegrations();
+  syncGatekeyEnv();
   s.stop(`Banco de produção pronto (${urls.name}).`);
 
   const status = seedStatus(prod);
   let adminEmail = "";
-  if (status && !status.hasRoot) adminEmail = await createRoot(prod, state, "do site publicado");
+  if (authOf(state).mode === "gatekey") log.info("O painel entra pelo GateKey: confira lá o redirect do site publicado e dê o perfil root a quem vai administrar (npx create-rubrica config --auth gatekey mostra o roteiro).");
+  else if (status && !status.hasRoot) adminEmail = await createRoot(prod, state, "do site publicado");
   if (status && !status.configured) {
     const seeded = await applySeed(prod, prodState);
     if (seeded) log.success(`Conteúdo inicial da produção: ${seeded.pagesCreated} páginas.`);

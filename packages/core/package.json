@@ -30,6 +30,7 @@
     "./convex": "./src/convex/index.ts",
     "./convex/schema": "./src/convex/schema.ts",
     "./convex/roles": "./src/convex/lib/roles.ts",
+    "./convex/auth-config": "./src/convex/lib/gatekey.ts",
     "./convex/validators": "./src/convex/validators.ts",
     "./convex/commerce/validators": "./src/convex/commerce/validators.ts",
     "./convex/commerce/discount": "./src/convex/commerce/lib/proposalDiscount.ts",

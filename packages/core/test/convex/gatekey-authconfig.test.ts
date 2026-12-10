@@ -1,8 +1,11 @@
 // @vitest-environment edge-runtime
-/** `users.authConfig`: como o painel descobre o modo de login em tempo de execução. */
+/**
+ * `users.authConfig`: query pública que diz como entrar (painel e `rubrica mcp login`).
+ * Nunca expõe segredo.
+ */
 import { afterEach, describe, expect, it } from "vitest";
 import { api, setup } from "./_setup";
-import { installFakeGateKey, type FakeGateKey } from "./gatekeyFake";
+import { GK_ENV, installFakeGateKey, type FakeGateKey } from "./gatekeyFake";
 
 let fake: FakeGateKey | null = null;
 afterEach(() => {
@@ -10,27 +13,20 @@ afterEach(() => {
   fake = null;
 });
 
-describe("users.authConfig", () => {
-  it("modo senha (padrão): só o modo, sem login", async () => {
-    const t = setup();
-    expect(await t.query(api.rubrica.users.authConfig, {})).toEqual({ mode: "password" });
+describe("authConfig", () => {
+  it("modo senha (padrão): só o modo", async () => {
+    expect(await setup().query(api.rubrica.users.authConfig, {})).toEqual({ mode: "password" });
   });
 
-  it("modo gatekey: issuer, clientId e o link da conta, sem segredo e sem login", async () => {
-    fake = installFakeGateKey({
-      RUBRICA_AUTH: "gatekey",
-      GATEKEY_ISSUER: "https://auth.exemplo.app/t/loja/",
-      GATEKEY_CLIENT_ID: "rubrica-loja",
-      GATEKEY_SERVER_SECRET: "segredo-de-servidor",
-    });
-    const t = setup();
-    const config = await t.query(api.rubrica.users.authConfig, {});
+  it("modo gatekey: issuer, clientId e a página da conta, sem segredo", async () => {
+    fake = installFakeGateKey();
+    const config = await setup().query(api.rubrica.users.authConfig, {});
     expect(config).toEqual({
       mode: "gatekey",
-      issuer: "https://auth.exemplo.app/t/loja",
-      clientId: "rubrica-loja",
-      accountUrl: "https://auth.exemplo.app/conta",
+      issuer: GK_ENV.GATEKEY_ISSUER,
+      clientId: GK_ENV.GATEKEY_CLIENT_ID,
+      accountUrl: `${new URL(GK_ENV.GATEKEY_ISSUER).origin}/conta`,
     });
-    expect(JSON.stringify(config)).not.toContain("segredo");
+    expect(JSON.stringify(config)).not.toContain(GK_ENV.GATEKEY_SERVER_SECRET);
   });
 });

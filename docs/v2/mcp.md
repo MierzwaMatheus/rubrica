@@ -81,12 +81,32 @@ npx rubrica mcp logout           # sai e apaga o token
 
 No Claude Code a pessoa pode digitar `! npx rubrica mcp login` no próprio prompt. Para scripts: `--senha-stdin` lê a senha da entrada padrão.
 
-- A conta é a de um usuário do painel (Convex Auth, e-mail e senha). O papel dela decide as ferramentas.
+- A conta é a de um usuário do painel (Convex Auth, e-mail e senha; ou o GateKey, pelo navegador, ver [Login pelo GateKey](#login-pelo-gatekey)). O papel dela decide as ferramentas.
 - O token de sessão fica em `~/.config/rubrica/<projeto>__<convex>.json` (pasta 700, arquivo 600; respeita `XDG_CONFIG_HOME` e `RUBRICA_CONFIG_DIR`). Há um arquivo por projeto **e por Convex**: dev e produção têm logins separados. Fica fora do repositório. A senha não é guardada.
 - O MCP só lê o token e **renova** sozinho quando falta menos de um minuto para expirar. Se a sessão expirar de vez, as ferramentas pedem `npx rubrica mcp login` de novo. Vários agentes ao mesmo tempo dividem a sessão sem se atrapalhar.
 - Tokens e senhas nunca saem em respostas das ferramentas, em recursos nem em mensagens de erro.
 - A ferramenta `login` do MCP **não aceita senha** por padrão: ela confere a sessão e devolve a instrução do terminal. Só com `RUBRICA_MCP_ALLOW_PASSWORD=1` no ambiente do servidor ela passa a aceitar `password` (para automação; evite: a senha entra no contexto do agente).
 - A conta de uma pessoa que ainda precisa trocar a senha (`mustChangePassword`) é avisada em `whoami`; troque no painel.
+
+### Login pelo GateKey
+
+Num site com `RUBRICA_AUTH=gatekey` (ver `docs/v2/entregas/gatekey-backend.md`), o `login` não pede senha: é o fluxo de CLI do GateKey (authorization code + PKCE S256, redirect loopback da RFC 8252), em `src/gatekey.ts`.
+
+1. O CLI lê `rubrica/users:authConfig` (query pública, sem token) → `{mode:"gatekey", issuer, clientId, accountUrl}`. Backend sem a função = modo senha, como antes.
+2. Lê `<issuer>/.well-known/openid-configuration` (o `issuer` do documento tem que bater; endpoints só `https`, ou `http` em loopback).
+3. Sobe um servidor HTTP em `127.0.0.1:0` (porta livre) e abre o navegador (`open`, `xdg-open` ou `rundll32` conforme o sistema; `--sem-navegador` só imprime) no `authorization_endpoint` com `response_type=code`, `client_id`, `redirect_uri=http://127.0.0.1:<porta>/callback`, `scope=openid email profile offline_access`, `code_challenge` (S256), `state` e `nonce`. O endereço é sempre impresso.
+4. Em `/callback`, retorno com `state` ausente ou diferente é ignorado (400) e o servidor segue esperando; com o `state` certo, `error` vira mensagem (`access_denied` → acesso negado) e `code` é trocado no `token_endpoint` como **cliente público** (só `client_id`, `redirect_uri` e `code_verifier`). O `nonce` do `id_token` é conferido. A página do navegador diz se deu certo; o servidor fecha. Sem retorno em 5 minutos, o comando desiste com a mensagem.
+5. Grava a sessão, chama `rubrica/users:ensureGateKeyAccount` (liga a conta do GateKey ao usuário do Rubrica; sem isso o `me` volta `null`) e o `users.me`, exige papel e mostra conta e papel.
+
+**No GateKey**, o app do site (o mesmo `GATEKEY_CLIENT_ID` do Convex, porque o `aud` do token precisa bater com o provedor do `auth.config.ts`) precisa ter a redirect URI **`http://127.0.0.1/callback`** cadastrada (uma vez; vale para qualquer porta) e aceitar troca sem segredo (app público, `token_endpoint_auth_method` `none`). `localhost` é recusado pelo GateKey.
+
+**Sessão** (mesmo arquivo, 600, gravação por temporário + rename): `{authMode:"gatekey", convexUrl, email, issuer, clientId, token, refreshToken, savedAt}`. O `token` é o access token do GateKey (5 min), que o Convex aceita direto como token de autenticação. O `id_token` não é guardado.
+
+**Renovação**: o `AuthManager` renova no `token_endpoint` (`grant_type=refresh_token`, `client_id`) quando falta menos de um minuto, ou depois de um 401. O refresh do GateKey é de uso único e reusar um já rotacionado revoga a família inteira, então além do single-flight no processo há uma **trava entre processos** (`<sessão>.lock`, criada com exclusividade; esquecida vence em 30 s): dentro dela o arquivo é relido e, se outro agente já renovou (token diferente do recusado e com mais de um minuto), vale o dele. `invalid_grant` apaga a sessão local e pede `npx rubrica mcp login` de novo. Falha de rede mantém a sessão.
+
+**`logout`** revoga o refresh token no `revocation_endpoint` do discovery (melhor esforço; sem endpoint ou com o GateKey fora, só apaga a sessão local). **`whoami`** (CLI e ferramenta) mostra o modo de login (`authMode`). A ferramenta **`login`** num site com GateKey devolve só a instrução do terminal (`npx rubrica mcp login`, navegador) e ignora `password`, mesmo com `RUBRICA_MCP_ALLOW_PASSWORD=1`.
+
+O papel continua vindo do `users.me` (no modo gatekey, o perfil do token): a visibilidade das ferramentas não muda.
 
 ### Qual Convex?
 

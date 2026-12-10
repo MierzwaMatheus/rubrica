@@ -23,6 +23,8 @@ export interface Me {
   name: string | null;
   role: Role | null;
   mustChangePassword: boolean;
+  /** Modo de login do site (backends com GateKey informam). */
+  authMode?: "password" | "gatekey";
 }
 
 /**

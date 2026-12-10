@@ -50,6 +50,15 @@ npx rubrica mcp logout
 
 In Claude Code, you can type `! npx rubrica mcp login` in the prompt itself. The token lives in `~/.config/rubrica/`, outside the repository, one per project and per database (development and production have separate logins), and renews on its own.
 
+### Sites that sign in with GateKey
+
+If the site signs in with GateKey (`RUBRICA_AUTH=gatekey`), the same `npx rubrica mcp login` opens **this computer's browser** on the GateKey page instead of asking for email and password. Sign in there (with MFA, if your account has it), go back to the terminal and you are done: it shows the account and the role.
+
+- The role is **your account's profile in the site's app on GateKey**. Without a profile the login still happens, but the agent gets no tools.
+- If the browser does not open by itself, copy the address the command prints. It has to open **on the same machine** as the terminal (GateKey sends the login back to `127.0.0.1`). With `--sem-navegador`, the command only prints the address.
+- The login waits up to 5 minutes. The session renews on its own; after 7 days unused, or if your access is cut on GateKey, run the login again.
+- `npx rubrica mcp logout` deletes the session on this computer and tells GateKey.
+
 **Tip:** for content work, sign in with a `content-editor` or `blog-editor` account. `root` only when needed.
 
 ## What the agent can do

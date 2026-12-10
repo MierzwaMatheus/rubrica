@@ -2,6 +2,7 @@ import type { CollectionName } from "@rubrica/core";
 import type { Permission } from "@rubrica/core/convex/roles";
 import type { ProjectConfig } from "../config";
 import type { Change } from "../diff";
+import type { AuthConfig } from "../gatekey";
 import type { RubricaClient } from "../client";
 import type { JsonSchema } from "../schema/json-schema";
 import type { SiteState } from "../state";
@@ -34,6 +35,10 @@ export interface RuntimeApi {
   hasSession(): boolean;
   signIn(email: string, password: string): Promise<{ email: string }>;
   signOut(): Promise<boolean>;
+  /** Modo de login da sessão local (`null` sem sessão). */
+  authMode(): "password" | "gatekey" | null;
+  /** Como o site entra: senha ou GateKey (navegador). */
+  authConfig(): Promise<AuthConfig>;
   /** Recarrega papel, configurações e plugins e avisa o agente que a lista de ferramentas mudou. */
   refresh(): Promise<SiteState>;
   /** Ferramentas visíveis agora (para `whoami`). */

@@ -201,15 +201,16 @@ function assertNotSelf(sub: string | null, gatekeyUserId: string, message: strin
 export function usersFunctions() {
   return {
     /**
-     * Modo de login do site, para o painel escolher o fluxo em tempo de execução (sem
-     * rebuild). Pública e sem segredo: só o que o navegador precisa para falar com o GateKey.
+     * Como entrar neste site (pública: o painel e o `rubrica mcp login` leem antes do
+     * login). No modo gatekey, só o que o navegador já vê: issuer, app e a página da conta.
      */
     authConfig: query({
       args: {},
-      handler: async () => {
-        if (!isGateKeyMode()) return { mode: "password" as const };
+      handler: async (): Promise<{ mode: "password" } | { mode: "gatekey"; issuer: string; clientId: string; accountUrl: string }> => {
+        if (!isGateKeyMode()) return { mode: "password" };
         const { issuer, clientId } = gatekeyConfig();
-        return { mode: "gatekey" as const, issuer, clientId, accountUrl: `${new URL(issuer).origin}/conta` };
+        const accountUrl = process.env.GATEKEY_ACCOUNT_URL?.trim() || `${new URL(issuer).origin}/conta`;
+        return { mode: "gatekey", issuer, clientId, accountUrl };
       },
     }),
 

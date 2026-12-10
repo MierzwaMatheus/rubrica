@@ -69,6 +69,11 @@ describe("telas e menu do painel", () => {
     expect(screenAccess("/admin/conector-ia", ctx("blog-editor")).status).toBe("plugin-off");
   });
 
+  it("volta do GateKey: página estática própria, fora do menu", () => {
+    expect(staticAdminPaths(CORE_PLUGINS)).toContain("callback");
+    expect(buildMenu(ctx("root")).flatMap((g) => g.items.map((i) => i.path))).not.toContain("/admin/callback");
+  });
+
   it("toda tela tem ícone no menu (nada de círculo genérico)", () => {
     const missing = adminScreens(CORE_PLUGINS).filter((s) => !hasMenuIcon(s.icon)).map((s) => `${s.path} (${s.icon})`);
     expect(missing).toEqual([]);

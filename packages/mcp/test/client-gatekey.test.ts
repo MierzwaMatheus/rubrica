@@ -36,7 +36,7 @@ describe("sessão do GateKey", () => {
   afterEach(() => stub.close());
 
   function gkSession(st: SessionStore, refreshToken: string, expIn: number): Session {
-    const s: Session = { authMode: "gatekey", convexUrl: URL_, email: "ana@exemplo.dev", issuer: stub.issuer, clientId: stub.clientId, token: fakeJwt({ exp: now() + expIn }), refreshToken, savedAt: 0 };
+    const s: Session = { authMode: "gatekey", convexUrl: URL_, email: "ana@exemplo.dev", issuer: stub.issuer, clientId: stub.clientId, token: fakeJwt({ exp: now() + expIn, jti: Math.random() }), refreshToken, savedAt: 0 };
     st.write(s);
     return s;
   }

@@ -172,6 +172,12 @@ describe("conector de IA (token emitido pelo próprio Convex)", () => {
     const loose = await t.run((ctx) => ctx.db.insert("users", { email: "solto@exemplo.dev" }));
     await expect(mcp(loose, { role: "root" }).query(api.rubrica.audit.recent, {})).rejects.toThrow(/Não autenticado/);
   });
+
+  it("só aceita o papel do conector em token emitido por este Convex", async () => {
+    const root = await linked(t, "gk-root", "root");
+    const foreign = t.withIdentity({ issuer: "https://outro.exemplo", subject: `${root.userId}|mcp-c1`, via: "mcp", role: "root" } as never);
+    await expect(foreign.query(api.rubrica.audit.recent, {})).rejects.toThrow(/Não autenticado/);
+  });
 });
 
 describe("funções de senha no modo gatekey", () => {

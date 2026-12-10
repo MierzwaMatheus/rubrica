@@ -17,6 +17,7 @@ export const GK_ENV = {
   GATEKEY_ISSUER: ISSUER,
   GATEKEY_CLIENT_ID: CLIENT_ID,
   GATEKEY_SERVER_SECRET: SERVER_SECRET,
+  CONVEX_SITE_URL: "https://teste-1.convex.site",
 } as const;
 
 const { privateKey, publicKey } = await generateKeyPair("RS256", { extractable: true });

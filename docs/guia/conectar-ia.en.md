@@ -18,6 +18,12 @@ With the plugin off, the address still answers, but with no tools, and the autho
 
 Your password never reaches the app. It gets an authorization that is only for it and that you can cut off at any time.
 
+### Sites that sign in with GateKey
+
+On a site that signs in with GateKey, step 3 takes you to the GateKey page instead of asking for email and password in the panel. The app's role is **your account's profile in the site's app on GateKey**, checked on every call: if your access is suspended or removed there, the app stops working within 30 seconds.
+
+For the agent on your computer (Claude Code, Codex), the login is in the browser too: `npx rubrica mcp login` opens the GateKey page and keeps the session on this computer. See [AI agents](./agentes.en.md#sites-that-sign-in-with-gatekey).
+
 ### Read only
 
 The app can ask for two permissions: **view** (`rubrica:read`) and **edit** (`rubrica:write`). The authorization page shows what it asked for. If it asks only to view, the tools that write do not even show up.

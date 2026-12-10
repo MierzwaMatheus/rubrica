@@ -18,6 +18,12 @@ Com o plugin desligado, o endereço continua respondendo, mas sem nenhuma ferram
 
 Sua senha nunca passa para o app. Ele recebe uma autorização que vale só para ele e que você pode cortar a qualquer momento.
 
+### Site com login pelo GateKey
+
+Num site que entra pelo GateKey, o passo 3 leva você à página do GateKey em vez de pedir e-mail e senha no painel. O papel do app é o **perfil da sua conta no app do site no GateKey**, conferido a cada chamada: se o seu acesso for suspenso ou removido lá, o app para de funcionar em até 30 segundos.
+
+Para o agente no seu computador (Claude Code, Codex), o login também é pelo navegador: `npx rubrica mcp login` abre a página do GateKey e guarda a sessão neste computador. Veja [Agentes de IA](./agentes.md#site-com-login-pelo-gatekey).
+
 ### Só leitura
 
 O app pode pedir duas permissões: **ver** (`rubrica:read`) e **editar** (`rubrica:write`). A página de autorização mostra o que ele pediu. Se ele pedir só ver, as ferramentas que gravam nem aparecem.

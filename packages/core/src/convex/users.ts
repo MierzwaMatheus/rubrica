@@ -16,7 +16,7 @@ import {
   normalizeEmail,
   requireRole,
 } from "./auth";
-import { emailOf, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
+import { emailOf, gatekeyConfig, isGateKeyIdentity, isGateKeyMode, nameOf, type IdentityLike } from "./lib/gatekey";
 import { connectorAccess, gatekeyApi, listAll, roleOfRow, userPath, type ConnectorAccess, type GrantsRow, type InviteResult, type InviteRow } from "./lib/gatekeyApi";
 import { logAudit, logUserAction } from "./audit";
 import { action, internalAction, internalMutation, internalQuery, mutation, query, ref, type Id, type MutationCtx } from "./server";
@@ -200,6 +200,19 @@ function assertNotSelf(sub: string | null, gatekeyUserId: string, message: strin
 
 export function usersFunctions() {
   return {
+    /**
+     * Modo de login do site, para o painel escolher o fluxo em tempo de execução (sem
+     * rebuild). Pública e sem segredo: só o que o navegador precisa para falar com o GateKey.
+     */
+    authConfig: query({
+      args: {},
+      handler: async () => {
+        if (!isGateKeyMode()) return { mode: "password" as const };
+        const { issuer, clientId } = gatekeyConfig();
+        return { mode: "gatekey" as const, issuer, clientId, accountUrl: `${new URL(issuer).origin}/conta` };
+      },
+    }),
+
     /** Sem nenhum root ainda: o painel mostra a tela de primeiro acesso (rodar o `setup`). */
     isSetupRequired: query({
       args: {},

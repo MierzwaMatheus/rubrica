@@ -37,7 +37,7 @@ export interface AuthDeps {
   /** Lê o segredo da entrada padrão (`--gatekey-secret-stdin`). */
   readStdin?: () => Promise<string>;
   /** O Convex já tem um segredo de servidor (Enter mantém). */
-  hasSecret?: boolean;
+  hasSecret?: boolean | (() => boolean);
   /** Retomada de um projeto já em GateKey com o segredo no Convex: não pergunta de novo. */
   keepSecret?: boolean;
 }
@@ -95,13 +95,14 @@ export async function resolveAuthChoice(request: AuthRequest, current: AuthState
   const issuer = normalizeIssuer(request.issuer ?? before?.issuer ?? (await ask("Endereço do GateKey (o issuer, ex.: https://auth.mmlo.app/t/mmlo):", { validate: (s) => validateIssuer(normalizeIssuer(s)) })));
   const clientId = (request.clientId ?? before?.clientId ?? (await ask("Id do app do site no GateKey (client id):", { validate: badClientId }))).trim();
   let secret: string | undefined;
+  const hasSecret = typeof deps.hasSecret === "function" ? deps.hasSecret() : (deps.hasSecret ?? false);
   if (request.secretStdin) {
     secret = (await (deps.readStdin ?? readAllStdin)()).trim() || undefined;
     if (!secret) throw new ArgError("--gatekey-secret-stdin: a entrada padrão veio vazia.");
   } else if (deps.interactive && !deps.keepSecret) {
-    secret = (await askSecret(`Segredo de servidor do app no GateKey (fica só no Convex${deps.hasSecret ? "; Enter mantém o atual" : "; Enter para pular"}):`)).trim() || undefined;
+    secret = (await askSecret(`Segredo de servidor do app no GateKey (fica só no Convex${hasSecret ? "; Enter mantém o atual" : "; Enter para pular"}):`)).trim() || undefined;
   }
-  if (!secret && !deps.hasSecret) log.warn("Sem o segredo de servidor, a gestão de pessoas pelo painel e o conector de IA não funcionam. Passe --gatekey-secret-stdin ou rode de novo no terminal.");
+  if (!secret && !hasSecret) log.warn("Sem o segredo de servidor, a gestão de pessoas pelo painel e o conector de IA não funcionam. Passe --gatekey-secret-stdin ou rode de novo no terminal.");
   return {
     mode: "gatekey",
     issuer,

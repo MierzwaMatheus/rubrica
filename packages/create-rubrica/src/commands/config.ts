@@ -21,7 +21,9 @@ import { normalizeLocales } from "../locales.js";
 import { pluginOptions, pluginsRecord, unknownPlugins } from "../plugins.js";
 import { MARK, replaceSection, themeSection } from "../project/files.js";
 import { patchHostingCsp } from "../project/hosting.js";
-import { analyticsOrigin, findProjectDir, readState, settingsFromState, writeState, type RubricaState } from "../state.js";
+import { analyticsOrigin, authOf, findProjectDir, readState, settingsFromState, writeState, type AuthState, type RubricaState } from "../state.js";
+import { applyAuthEnv, askAuthRequest, AUTH_ARGS, authRequestFromArgs, ensureAuthConfigFile, hasServerSecret, resolveAuthChoice, showGatekeyGuide, type AuthChoice } from "./auth-choice.js";
+import { normalizeIssuer } from "../project/auth.js";
 import { COLOR_MODES, getTheme, initialFonts, resolveTheme, SCHEME_IDS, SCHEME_OPTIONS, THEMES, themePackage, type ColorMode } from "../themes.js";
 import { ask, canAsk, choose, chooseMany, confirm, log, outro } from "../ui.js";
 import { track } from "../telemetry.js";
@@ -44,6 +46,8 @@ export interface ConfigChange {
   analytics?: string;
   /** Id do site no Umami. */
   analyticsId?: string;
+  /** Login do painel, já completo (o segredo, se vier, só vai para o Convex). */
+  auth?: AuthChoice;
 }
 
 export interface ConfigResult {
@@ -55,7 +59,11 @@ export interface ConfigResult {
   /** Origem do analytics na CSP mudou: a anterior sai, a nova entra. */
   cspOrigin?: { from?: string; to?: string };
   warnings: string[];
+  /** Login do painel que mudou, com o segredo (que não entra no estado). */
+  auth?: AuthChoice;
 }
+
+export const GATEKEY_GUIDE_URL = "https://userubrica.vercel.app/docs/guia/login-gatekey";
 
 /** Aplica a mudança ao estado (puro). */
 export function applyConfigChange(current: RubricaState, change: ConfigChange): ConfigResult {
@@ -160,6 +168,20 @@ export function applyConfigChange(current: RubricaState, change: ConfigChange): 
     }
   }
 
+  if (change.auth) {
+    const before = authOf(current);
+    const next: AuthState = change.auth.mode === "gatekey" ? { mode: "gatekey", issuer: normalizeIssuer(change.auth.issuer), clientId: change.auth.clientId.trim() } : { mode: "senha" };
+    if (next.mode === "senha" && !current.auth) delete state.auth;
+    else state.auth = next;
+    if (before.mode === "senha" && next.mode === "gatekey") {
+      warnings.push(
+        `O login do painel passa a ser pelo GateKey. Quem já tem conta (e-mail e senha) precisa ser migrado para o GateKey; nada foi apagado: as contas e o histórico continuam aqui e, no primeiro login, a conta do GateKey é ligada à de mesmo e-mail. Passo a passo (importação de usuários): ${GATEKEY_GUIDE_URL}#migrar-usuarios-existentes`,
+      );
+    } else if (before.mode === "gatekey" && next.mode === "senha") {
+      warnings.push("O login do painel volta a ser por senha. Quem só entrava pelo GateKey ainda não tem senha: crie ou troque com npx create-rubrica senha.");
+    }
+  }
+
   const before = settingsFromState(current);
   const after = settingsFromState(state);
   const patch: Partial<SiteSettings> = {};
@@ -167,7 +189,7 @@ export function applyConfigChange(current: RubricaState, change: ConfigChange): 
     if (key === "navigation" || key === "social") continue;
     if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) (patch as Record<string, unknown>)[key] = after[key];
   }
-  return { state, patch, ...(themeSwap && { themeSwap }), ...(cspOrigin && { cspOrigin }), warnings };
+  return { state, patch, ...(themeSwap && { themeSwap }), ...(cspOrigin && { cspOrigin }), ...(change.auth && { auth: change.auth }), warnings };
 }
 
 /** Troca o tema no package.json e no astro.config.ts. */
@@ -194,10 +216,16 @@ export function updateSiteUrl(projectDir: string, url: string): void {
   writeFileSync(configPath, next);
 }
 
-const CONFIG_FLAGS = ["nome", "url", "descricao", "autor", "email", "tipo", "tema", "esquema", "modo", "idiomas", "idioma-principal", "plugins", "analytics", "analytics-id"] as const;
+const CONFIG_FLAGS = ["nome", "url", "descricao", "autor", "email", "tipo", "tema", "esquema", "modo", "idiomas", "idioma-principal", "plugins", "analytics", "analytics-id", ...AUTH_ARGS.values] as const;
 const MODES: Record<string, ColorMode> = { escuro: "dark", dark: "dark", claro: "light", light: "light", automatico: "system", system: "system" };
 
-async function askChange(state: RubricaState): Promise<ConfigChange> {
+interface AuthIo {
+  readStdin?: () => Promise<string>;
+  /** O Convex do computador já tem o segredo de servidor? (consulta só quando o login muda) */
+  hasSecret: () => boolean;
+}
+
+async function askChange(state: RubricaState, io: AuthIo): Promise<ConfigChange> {
   const what = await choose("O que você quer mudar?", [
     { value: "identidade", label: "Identidade", hint: "nome, endereço, descrição, e-mail" },
     { value: "tema", label: "Tema", hint: `hoje: ${state.temaDesejado ?? state.tema}` },
@@ -205,7 +233,12 @@ async function askChange(state: RubricaState): Promise<ConfigChange> {
     { value: "idiomas", label: "Idiomas", hint: state.idiomas.lista.join(", ") },
     { value: "plugins", label: "Plugins" },
     { value: "tipo", label: "Tipo do site", hint: state.tipo },
+    { value: "auth", label: "Login do painel", hint: authOf(state).mode === "gatekey" ? "GateKey" : "senha" },
   ]);
+  if (what === "auth") {
+    const request = await askAuthRequest(authOf(state));
+    return { auth: await resolveAuthChoice(request, authOf(state), { interactive: true, hasSecret: io.hasSecret, ...(io.readStdin && { readStdin: io.readStdin }) }) };
+  }
   if (what === "identidade") {
     return {
       nome: await ask("Nome do site:", { initial: state.identidade.nome }),
@@ -236,9 +269,9 @@ async function askChange(state: RubricaState): Promise<ConfigChange> {
   return { tipo: await choose<SiteKind>("Tipo do site", [{ value: "pessoal", label: "Pessoal" }, { value: "empresa", label: "Empresa" }], state.tipo) };
 }
 
-export async function runConfig(argv: string[], deps: { cwd: string; runner?: Runner }): Promise<void> {
+export async function runConfig(argv: string[], deps: { cwd: string; runner?: Runner; readStdin?: () => Promise<string> }): Promise<void> {
   const runner = deps.runner ?? defaultRun;
-  const args = parseArgs(argv, { values: CONFIG_FLAGS, flags: ["producao", "sem-instalar", "yes"], aliases: { "-y": "yes" } });
+  const args = parseArgs(argv, { values: CONFIG_FLAGS, flags: ["producao", "sem-instalar", "yes", ...AUTH_ARGS.flags], aliases: { "-y": "yes" } });
   const projectDir = findProjectDir(deps.cwd);
   const current = readState(projectDir);
   const v = args.values;
@@ -258,7 +291,11 @@ export async function runConfig(argv: string[], deps: { cwd: string; runner?: Ru
     ...(v.analytics !== undefined && { analytics: v.analytics }),
     ...(v["analytics-id"] !== undefined && { analyticsId: v["analytics-id"] }),
   };
-  const change = Object.keys(fromFlags).length ? fromFlags : canAsk(args.flags.has("yes")) ? await askChange(current) : null;
+  const devCtx: ConvexContext = { projectDir, runner };
+  const io: AuthIo = { hasSecret: () => !!readEnvLocal(projectDir).CONVEX_DEPLOYMENT && hasServerSecret(devCtx), ...(deps.readStdin && { readStdin: deps.readStdin }) };
+  const authRequest = authRequestFromArgs(args);
+  if (authRequest) fromFlags.auth = await resolveAuthChoice(authRequest, authOf(current), { interactive: canAsk(args.flags.has("yes")), hasSecret: io.hasSecret, ...(io.readStdin && { readStdin: io.readStdin }) });
+  const change = Object.keys(fromFlags).length ? fromFlags : canAsk(args.flags.has("yes")) ? await askChange(current, io) : null;
   if (!change) throw new Error("Diga o que mudar (ex.: --tema cyberpunk, --esquema neon, --idiomas pt-BR,en, --analytics https://cloud.umami.is/script.js --analytics-id <id>) ou rode no terminal para as perguntas.");
 
   const result = applyConfigChange(current, change);
@@ -290,9 +327,29 @@ export async function runConfig(argv: string[], deps: { cwd: string; runner?: Ru
   }
 
   const keys = Object.keys(result.patch);
+  // O Convex de produção só entra com --producao e confirmação (uma vez só, para tudo que vai junto).
+  let prodConfirmed: boolean | undefined;
+  const confirmProd = async () => (prodConfirmed ??= args.flags.has("producao") && (await confirm(`Gravar também no Convex de PRODUÇÃO (${[...keys, ...(result.auth ? ["login do painel"] : [])].join(", ")})?`, false)));
+
+  if (result.auth) {
+    if (result.auth.mode === "gatekey") ensureAuthConfigFile(projectDir);
+    if (readEnvLocal(projectDir).CONVEX_DEPLOYMENT) {
+      const authTargets: ConvexContext[] = [devCtx];
+      if (await confirmProd()) authTargets.push({ projectDir, runner, prod: true });
+      for (const ctx of authTargets) {
+        log.info(`Gravando as variáveis do login (${result.auth.mode === "gatekey" ? "GateKey" : "senha"}) no Convex: ${deploymentLabel(ctx)}`);
+        applyAuthEnv(ctx, result.auth);
+      }
+      log.info("O auth.config.ts é lido na publicação: publique o backend no Convex de desenvolvimento com npx convex dev --once (a produção, no próximo npx create-rubrica publicar).");
+    } else {
+      log.info("O projeto ainda não está ligado ao Convex: as variáveis do login vão para o banco quando você rodar npx create-rubrica setup.");
+    }
+    if (result.state.auth?.mode === "gatekey") showGatekeyGuide(projectDir, result.state, result.state.auth);
+  }
+
   if (keys.length && readEnvLocal(projectDir).CONVEX_DEPLOYMENT) {
-    const targets: ConvexContext[] = [{ projectDir, runner }];
-    if (args.flags.has("producao") && (await confirm(`Gravar também no Convex de PRODUÇÃO (${keys.join(", ")})?`, false))) targets.push({ projectDir, runner, prod: true });
+    const targets: ConvexContext[] = [devCtx];
+    if (await confirmProd()) targets.push({ projectDir, runner, prod: true });
     for (const ctx of targets) {
       log.info(`Gravando ${keys.join(", ")} no Convex: ${deploymentLabel(ctx)}`);
       try {

@@ -1,12 +1,13 @@
 /**
  * Usuários (só root): listar, criar com senha temporária, trocar papel, reiniciar a
- * senha (sem e-mail), suspender/reativar e excluir.
+ * senha (sem e-mail), suspender/reativar e excluir. No modo gatekey a gestão é outra
+ * (`UsersGateKey`: convites e acessos no GateKey).
  */
 import { useState, type FormEvent } from "react";
 import { Copy, KeyRound, Trash2, UserCheck, UserPlus, UserX } from "lucide-react";
 import { ROLE_LABELS, ROLES, type Role } from "../../convex/lib/roles";
 import { api } from "../data/api";
-import { useAction, useMutation, useQuery } from "../data/backend";
+import { useAction, useAuth, useMutation, useQuery } from "../data/backend";
 import { errorMessage } from "../editor/model";
 import { PageHeader } from "../Layout";
 import { Loading } from "../App";
@@ -16,15 +17,8 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Alert, Badge, Input, Label, NativeSelect, Spinner } from "../ui/form";
 import type { UserRow } from "../data/api";
-
-const ROLE_HELP: Record<Role, string> = {
-  root: "A agência: tudo, inclusive usuários, registros e configuração técnica.",
-  admin: "Dono do site: todo o conteúdo e o comercial, sem gerenciar a agência.",
-  "content-editor": "Páginas, coleções, textos e mídia.",
-  "blog-editor": "Só o blog e a mídia.",
-  "proposal-editor": "Só propostas.",
-  comercial: "Propostas, contratos, pagamentos e contatos.",
-};
+import { ROLE_HELP } from "./roleHelp";
+import { UsersGateKey } from "./UsersGateKey";
 
 /** Senha temporária, mostrada uma vez, com botão de copiar. */
 function TempPassword({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
@@ -174,6 +168,11 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
 }
 
 export default function Users() {
+  const auth = useAuth();
+  return auth.mode === "gatekey" ? <UsersGateKey /> : <PasswordUsers />;
+}
+
+function PasswordUsers() {
   const panel = usePanel();
   const users = useQuery(api.users.list, {});
   const setRole = useMutation(api.users.setRole);

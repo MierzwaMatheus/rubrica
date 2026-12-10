@@ -10,10 +10,11 @@ import Account from "../../src/admin/screens/Account";
 
 vi.mock("../../src/admin/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() }, Toaster: () => null }));
 vi.mock("../../src/admin/Layout", () => ({
-  PageHeader: ({ title, description }: { title: string; description?: string }) => (
+  PageHeader: ({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) => (
     <header>
       <h1>{title}</h1>
       <p>{description}</p>
+      {actions}
     </header>
   ),
 }));

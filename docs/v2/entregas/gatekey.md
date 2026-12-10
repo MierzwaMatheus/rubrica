@@ -6,9 +6,9 @@ modo GateKey, em que papel, suspensão e senha moram no GateKey e o root gerenci
 painel do Rubrica (a API de gestão do GateKey faz o resto).
 
 ## SDKs do GateKey
-`@gatekey/react` e `@gatekey/convex` não estão no npm: o `@rubrica/core` aponta para os arquivos da
-Release `sdk-v0.2.1` do repositório público do GateKey. Nova versão dos SDKs = nova Release e troca
-do endereço aqui.
+`@gatekey/react` e `@gatekey/convex` 0.2.1 vão embutidos, já compilados, em
+`packages/core/src/vendor/gatekey/` (como atualizar: README da pasta). Não estão no npm, e o npm 12
+recusa dependência por endereço vinda de dentro de outro pacote.
 
 ## Ajuste na integração
 - Papel do conector de IA só vale em token emitido pelo próprio Convex do site (`CONVEX_SITE_URL`);

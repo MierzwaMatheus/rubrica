@@ -24,6 +24,9 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "msw"
-    ]
+    ],
+    "overrides": {
+      "@gatekey/convex": "file:./vendor/gatekey-convex-0.2.0.tgz"
+    }
   }
 }

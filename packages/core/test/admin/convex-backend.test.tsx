@@ -116,6 +116,19 @@ describe("backend do Convex escolhe o login em tempo de execução", () => {
     await waitFor(() => expect(state.gk.logout).toHaveBeenCalled());
   });
 
+  it("entrada silenciosa (já logado no GateKey) também guarda a tela: a autorização do conector volta para /admin/conectar", async () => {
+    state.config = GK;
+    render(<ConvexBackend url="https://x.convex.cloud"><Probe /></ConvexBackend>);
+    await waitFor(() => expect(screen.getByTestId("mode").textContent).toBe("gatekey"));
+    const silent = state.providerProps!.silentSignIn as (url: URL) => boolean;
+    expect(typeof silent).toBe("function");
+    expect(silent(new URL("https://ana.dev/admin/conectar?request=mcp_req_1"))).toBe(true);
+    expect(sessionStorage.getItem("rubrica:returnTo")).toBe("/admin/conectar?request=mcp_req_1");
+    // Na volta do GateKey não sobrescreve o destino guardado.
+    silent(new URL("https://ana.dev/admin/callback?code=x"));
+    expect(sessionStorage.getItem("rubrica:returnTo")).toBe("/admin/conectar?request=mcp_req_1");
+  });
+
   it("erro do SDK vira mensagem amigável na tela de entrada", async () => {
     state.config = GK;
     state.gk.error = new Error("access_denied");

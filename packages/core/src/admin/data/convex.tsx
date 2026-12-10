@@ -12,7 +12,7 @@ import { createSessionStorageRefreshStore, describeGateKeyError, GateKeyProvider
 import { api, type AuthConfig } from "./api";
 import { BackendContext, type Backend } from "./backend";
 import { errorMessage } from "../editor/model";
-import { rememberReturnPath } from "../lib/returnTo";
+import { CALLBACK_PATH, rememberReturnPath } from "../lib/returnTo";
 import { Spinner } from "../ui/form";
 
 const baseBackend: Omit<Backend, "useAuth"> = {
@@ -80,6 +80,16 @@ function gatekeyBackend(accountUrl: string): Backend {
 
 const GATEKEY_SCOPES = ["openid", "profile", "email", "offline_access"];
 
+/**
+ * Entrada silenciosa (a pessoa já tem sessão no GateKey): o SDK sai para o GateKey sem
+ * passar pelo `login()`, então a tela de volta é guardada aqui. Sem isso, a autorização
+ * do conector (`/admin/conectar?request=…`) voltava para o início do painel.
+ */
+function silentSignIn(url: URL): boolean {
+  if (!url.pathname.startsWith(CALLBACK_PATH)) rememberReturnPath(url.pathname + url.search);
+  return true;
+}
+
 function GateKeyBackend({ client, config, children }: { client: ConvexReactClient; config: Extract<AuthConfig, { mode: "gatekey" }>; children: ReactNode }) {
   const refreshStorage = useMemo(() => createSessionStorageRefreshStore(`rubrica:gk:${config.clientId}`), [config.clientId]);
   const backend = useMemo(() => gatekeyBackend(config.accountUrl), [config.accountUrl]);
@@ -92,6 +102,7 @@ function GateKeyBackend({ client, config, children }: { client: ConvexReactClien
       postLogoutRedirectUri={`${origin}/admin`}
       scopes={GATEKEY_SCOPES}
       refreshStorage={refreshStorage}
+      silentSignIn={silentSignIn}
     >
       <ConvexProviderWithAuth client={client} useAuth={useConvexAuthFromGateKey}>
         <GateKeyAccessBoundary>

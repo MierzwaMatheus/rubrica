@@ -1,5 +1,11 @@
 # @rubrica/core
 
+## 2.5.1
+
+### Patch Changes
+
+- e60932c: Modo GateKey: quem já tem sessão no GateKey e abre a autorização do conector de IA (`/admin/conectar`) volta para ela depois da entrada silenciosa, em vez de cair no início do painel.
+
 ## 2.5.0
 
 ### Minor Changes

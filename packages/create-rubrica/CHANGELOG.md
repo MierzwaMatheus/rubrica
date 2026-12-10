@@ -1,5 +1,11 @@
 # create-rubrica
 
+## 2.4.1
+
+### Patch Changes
+
+- 83d1206: Modo GateKey: a CSP do site libera a origem do GateKey em `connect-src`; sem isso o navegador bloqueava a troca do código do login ("Sem conexão com o login").
+
 ## 2.4.0
 
 ### Minor Changes

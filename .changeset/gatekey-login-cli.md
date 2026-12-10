@@ -1,5 +1,0 @@
----
-"create-rubrica": minor
----
-
-O `setup` e o `config` deixam escolher o login do painel: senha (o padrão) ou GateKey (`--auth senha|gatekey`, `--gatekey-issuer`, `--gatekey-client-id`, `--gatekey-secret-stdin`, e opcionalmente `--gatekey-jwks-url` e `--gatekey-server-base`). No GateKey, o `setup` grava as variáveis no Convex (o segredo de servidor só lá, nunca em arquivo nem na tela), não cria o root com senha e mostra o que quem administra o GateKey precisa cadastrar, com o esquema de acesso em JSON pronto para colar. Trocar uma conta de senha para GateKey pelo `config` não apaga nada e avisa que os usuários existentes precisam ser migrados. O `rubrica.json` ganha a chave opcional `auth` (`{"mode":"senha"}` ou `{"mode":"gatekey","issuer","clientId"}`, sem segredo) e o `verificar` a confere. O `convex/auth.config.ts` dos projetos novos passa a usar `rubricaAuthProviders()`; o `update` troca o arquivo que está idêntico ao modelo antigo e, se você o personalizou, diz o que mudar à mão. O `senha` num site em GateKey explica que as senhas são geridas lá, e o `publicar` leva as variáveis do GateKey para a produção.

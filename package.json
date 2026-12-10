@@ -26,7 +26,8 @@
       "msw"
     ],
     "overrides": {
-      "@gatekey/convex": "file:./vendor/gatekey-convex-0.2.0.tgz"
+      "@gatekey/convex": "file:./vendor/gatekey-convex-0.2.0.tgz",
+      "@gatekey/react": "file:./vendor/gatekey-react-0.2.0.tgz"
     }
   }
 }

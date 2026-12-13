@@ -91,8 +91,7 @@ export function useAccess() {
     const parsed = snapshot.access;
     const can = useCallback((profile, options) => evaluateAccess(parsed, profile, options), [parsed]);
     const hasRole = useCallback((role) => parsed.roles.includes(role) || parsed.access.profiles.includes(role), [parsed]);
-    const hasScope = useCallback((scope) => parsed.access.scopes.includes(scope), [parsed]);
-    const hasModifier = useCallback((modifier) => parsed.access.modifiers.includes(modifier), [parsed]);
+    const hasPermission = useCallback((permission) => parsed.access.permissions.includes(permission), [parsed]);
     return useMemo(() => ({
         gv: parsed.gv,
         access: parsed.access,
@@ -101,17 +100,16 @@ export function useAccess() {
         truncated: parsed.truncated,
         can,
         hasRole,
-        hasScope,
-        hasModifier,
-    }), [parsed, can, hasRole, hasScope, hasModifier]);
+        hasPermission,
+    }), [parsed, can, hasRole, hasPermission]);
 }
-export function RequireAccess({ profile, scope, modifier, dimension, fallback = null, loadingFallback = null, children, }) {
+export function RequireAccess({ profile, permission, dimension, fallback = null, loadingFallback = null, children, }) {
     const { status, isAuthenticated } = useGateKey();
     const { can } = useAccess();
     if (status === "loading") {
         return _jsx(_Fragment, { children: loadingFallback });
     }
-    if (!isAuthenticated || !can(profile, { scope, modifier, dimension })) {
+    if (!isAuthenticated || !can(profile, { permission, dimension })) {
         return _jsx(_Fragment, { children: fallback });
     }
     return _jsx(_Fragment, { children: children });

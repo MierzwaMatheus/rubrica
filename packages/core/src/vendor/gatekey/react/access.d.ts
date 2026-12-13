@@ -5,14 +5,12 @@ export type GateKeyGrantDimension = {
 };
 export type GateKeyGrant = {
     profile: string;
-    scopes: string[];
-    modifiers: string[];
+    permissions: string[];
     dimensions: Record<string, GateKeyGrantDimension>;
 };
 export type GateKeyAccessSummary = {
     profiles: string[];
-    scopes: string[];
-    modifiers: string[];
+    permissions: string[];
 };
 export type ParsedAccess = {
     gv: number | null;
@@ -27,8 +25,7 @@ export type DimensionMatch = Record<string, string> | {
     id: string;
 };
 export type CanOptions = {
-    scope?: string;
-    modifier?: string;
+    permission?: string;
     dimension?: DimensionMatch;
 };
 export declare const EMPTY_ACCESS: ParsedAccess;

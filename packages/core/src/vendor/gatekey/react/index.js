@@ -4,6 +4,7 @@ export { GateKeyProvider, RequireAccess, useAccess, useGateKey, } from "./GateKe
 export { describeGateKeyError, } from "./errors";
 export { createJwksKeyResolver, decodeTokenClaims, verifyIdToken, } from "./idToken";
 export { base64UrlEncode, computeCodeChallengeS256, createAuthState, createPkcePair, generateRandomString, } from "./pkce";
+export { createUserManagementClient, } from "./userManagement";
 export { GateKeyRealtimeProvider, useAnnouncements, useGateKeyMutation, useGateKeyQuery, useNotifications, useUserPrefs, } from "./GateKeyRealtimeProvider";
 export { NotificationBell, UserMenu, WhatsNew, } from "./components";
 export { createConvexRealtimeClient, GATEKEY_FUNCTIONS, } from "./realtime";

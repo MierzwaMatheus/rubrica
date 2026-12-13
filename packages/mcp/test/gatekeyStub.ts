@@ -78,7 +78,7 @@ export async function startGateKeyStub(user: StubUser = { sub: "gk-ana", email: 
     const now = Math.floor(Date.now() / 1000);
     const refresh = `rt-${++seq}`;
     stub.active.add(refresh);
-    const claims = { iss: stub.issuer, aud: stub.clientId, sub: stub.user.sub, exp: now + stub.accessTtl, iat: now, gv: 1, access: { profiles: stub.user.profiles, scopes: [], modifiers: [] }, profile: { email: stub.user.email, email_verified: true, name: stub.user.name } };
+    const claims = { iss: stub.issuer, aud: stub.clientId, sub: stub.user.sub, exp: now + stub.accessTtl, iat: now, gv: 1, access: { profiles: stub.user.profiles, permissions: [] }, profile: { email: stub.user.email, email_verified: true, name: stub.user.name } };
     return {
       access_token: fakeJwt({ ...claims, jti: `at-${seq}` }),
       token_type: "Bearer",

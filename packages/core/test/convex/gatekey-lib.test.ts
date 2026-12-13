@@ -85,14 +85,14 @@ describe("leitura do token do GateKey", () => {
   });
 
   it("papel = o único perfil do token que é um papel do Rubrica", () => {
-    expect(roleFromIdentity(identity({ access: { profiles: ["admin"], scopes: [], modifiers: [] } }))).toBe("admin");
+    expect(roleFromIdentity(identity({ access: { profiles: ["admin"], permissions: [] } }))).toBe("admin");
     // Achatado pelo Convex (`access.profiles` em JSON) e só em `grants`.
     expect(roleFromIdentity(identity({ "access.profiles": '["blog-editor"]' }))).toBe("blog-editor");
-    expect(roleFromIdentity(identity({ grants: [{ profile: "comercial", scopes: [], modifiers: [], dimensions: {} }] }))).toBe("comercial");
-    expect(roleFromIdentity(identity({ access: { profiles: ["gerente"], scopes: [], modifiers: [] } }))).toBeNull();
+    expect(roleFromIdentity(identity({ grants: [{ profile: "comercial", permissions: [], dimensions: {} }] }))).toBe("comercial");
+    expect(roleFromIdentity(identity({ access: { profiles: ["gerente"], permissions: [] } }))).toBeNull();
     expect(roleFromIdentity(identity())).toBeNull();
     // Dois papéis do Rubrica não deveriam existir (perfis exclusivos): na dúvida, nenhum.
-    expect(roleFromIdentity(identity({ access: { profiles: ["admin", "root"], scopes: [], modifiers: [] } }))).toBeNull();
+    expect(roleFromIdentity(identity({ access: { profiles: ["admin", "root"], permissions: [] } }))).toBeNull();
   });
 
   it("e-mail verificado do perfil, em minúsculas; nome do perfil", () => {

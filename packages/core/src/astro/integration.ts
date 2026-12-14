@@ -13,7 +13,7 @@ import { fontProviders } from "astro/config";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fixtureSource, type DataSource } from "../data/source";
 import type { ThemeFonts } from "../theme/contract";
 import { planContentFonts, planFonts, type FontPlan } from "../theme/fonts";
@@ -29,6 +29,8 @@ import { APP_SHELL_BASE, appRoutes, appShells, type AppShell } from "../plugins/
 import { localePrefix } from "../i18n";
 import { appRewriteMiddleware } from "./app-dev";
 import { notifyBuildDone } from "./publish-notice";
+import { copyBuildMedia, mediaCacheDir, prepareBuildMedia } from "./fetch-media";
+import type { MediaManifest } from "./media";
 
 export type SourceOption =
   /**
@@ -128,6 +130,8 @@ export default function rubrica(options: RubricaOptions): AstroIntegration {
   let appPages: AppShell[] = [];
   // Build com o Convex: no fim, avisa o painel que a publicação terminou (ver publish-notice.ts).
   let buildConvexUrl: { url: string | undefined } | undefined;
+  // Build com o Convex: mídia otimizada no cache, copiada para dist/_astro/media no fim.
+  let buildMedia: { cacheDir: string; filesToCopy: string[] } | undefined;
   return {
     name: "@rubrica/core",
     hooks: {
@@ -174,10 +178,25 @@ export default function rubrica(options: RubricaOptions): AstroIntegration {
         // Fonte de conteúdo com problema não para o build: avisa e segue (o componente cai na reserva).
         for (const w of fontWarnings) logger.warn(w);
         if (command === "dev") dev = { source, abs, convexUrl, snapshot, themeFonts };
+        // Imagens do Convex Storage: baixadas, otimizadas e servidas de /_astro/media (só no build).
+        let mediaManifest: MediaManifest = {};
+        if (command === "build" && "convex" in source) {
+          try {
+            const cacheDir = mediaCacheDir(root);
+            const prepared = await prepareBuildMedia(snapshot, { cacheDir, logger });
+            mediaManifest = prepared.manifest;
+            buildMedia = { cacheDir, filesToCopy: prepared.filesToCopy };
+            const s = prepared.summary;
+            logger.info(`mídia: ${s.total} do Convex (${s.cached} em cache, ${s.downloaded} novas, ${s.skipped} ignoradas, ${s.failed} com falha).`);
+          } catch (e) {
+            logger.warn(`mídia: não foi possível otimizar as imagens (${(e as Error).message}); mantendo as URLs do Convex.`);
+          }
+        }
 
         const modules: Record<string, string> = {
           [VIRTUAL.config]: [
             `export const fontPlan = ${JSON.stringify(fontPlan)};`,
+            `export const mediaManifest = ${JSON.stringify(mediaManifest)};`,
             `import theme from ${JSON.stringify(spec(options.theme))};`,
             sourceCode,
             ...blockImports,
@@ -276,7 +295,15 @@ export default function rubrica(options: RubricaOptions): AstroIntegration {
           injectRoute({ pattern: "/[prefix]/rss.xml", entrypoint: here("./pages/rss-locale.xml.ts"), prerender: true });
         }
       },
-      async "astro:build:done"({ logger }) {
+      async "astro:build:done"({ dir, logger }) {
+        if (buildMedia) {
+          try {
+            await copyBuildMedia(buildMedia.cacheDir, join(fileURLToPath(dir), "_astro", "media"), buildMedia.filesToCopy);
+            logger.info(`mídia: ${buildMedia.filesToCopy.length} arquivo(s) em _astro/media.`);
+          } catch (e) {
+            logger.warn(`mídia: falha ao copiar para o dist (${(e as Error).message}).`);
+          }
+        }
         if (buildConvexUrl) await notifyBuildDone({ convexUrl: buildConvexUrl.url, logger });
       },
       // Dev: o site reflete o que se salva no painel, sem reiniciar (ver dev-content.ts).

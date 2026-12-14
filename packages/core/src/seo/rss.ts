@@ -88,7 +88,7 @@ export function rssXml(feed: RssFeed, site: Pick<BuiltSite, "settings">): string
       `<pubDate>${rfc822(post.publishedAt)}</pubDate>`,
       ...(author ? [`<dc:creator>${xml(author)}</dc:creator>`] : []),
       ...post.tags.map((t) => `<category>${xml(t)}</category>`),
-      ...(post.cover ? [`<media:content url="${xml(absolute(base, post.cover.src))}" medium="image"/>`] : []),
+      ...(post.cover ? [`<media:content url="${xml(absolute(base, post.cover.shareSrc ?? post.cover.src))}" medium="image"/>`] : []),
     ];
     return `    <item>\n      ${lines.join("\n      ")}\n    </item>`;
   });

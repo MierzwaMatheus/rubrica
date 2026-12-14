@@ -101,6 +101,10 @@ export interface RawImage {
   alt?: Localized<string>;
   width?: number;
   height?: number;
+  /** Variantes responsivas (`/a.webp 800w, /b.webp 1600w`), gravadas pelo build (ver astro/media.ts). */
+  srcSet?: string;
+  /** Versão JPG para compartilhamento (`og:image`), gravada pelo build. */
+  shareUrl?: string;
 }
 export interface RawLink {
   label: Localized<string>;
@@ -111,6 +115,9 @@ export interface ResolvedImage {
   alt: string;
   width?: number;
   height?: number;
+  srcSet?: string;
+  /** Imagem para `og:image` e RSS (JPG), quando o build gerou uma. */
+  shareSrc?: string;
 }
 export interface ResolvedLink {
   label: string;

@@ -140,7 +140,7 @@ export function buildHead(
       description,
       datePublished: post.publishedAt,
       ...(post.updatedAt && { dateModified: post.updatedAt }),
-      ...(image && { image: absolute(site.url, image.src) }),
+      ...(image && { image: absolute(site.url, image.shareSrc ?? image.src) }),
       inLanguage: ctx.locale,
       mainEntityOfPage: absolute(site.url, route.url),
       author: settings.kind === "pessoal" && site.person ? { "@id": `${site.url}/#person` } : { "@id": `${site.url}/#organization` },
@@ -156,7 +156,7 @@ export function buildHead(
       "@type": "CreativeWork",
       name: project.title,
       ...(description && { description }),
-      ...(image && { image: absolute(site.url, image.src) }),
+      ...(image && { image: absolute(site.url, image.shareSrc ?? image.src) }),
       url: absolute(site.url, route.url),
       inLanguage: ctx.locale,
     });
@@ -188,7 +188,7 @@ export function buildHead(
     for (const alt of route.alternates) if (!alt.current) meta({ property: "og:locale:alternate", content: ogLocale(alt.locale) });
   }
   if (image) {
-    meta({ property: "og:image", content: absolute(site.url, image.src) });
+    meta({ property: "og:image", content: absolute(site.url, image.shareSrc ?? image.src) });
     if (image.alt) meta({ property: "og:image:alt", content: image.alt });
   }
   meta({ name: "twitter:card", content: image ? "summary_large_image" : "summary" });

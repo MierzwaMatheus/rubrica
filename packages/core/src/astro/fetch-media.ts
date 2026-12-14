@@ -34,7 +34,9 @@ export interface PrepareOptions {
   processor?: MediaProcessor;
   concurrency?: number;
   timeoutMs?: number;
+  /** Novas tentativas por imagem (padrão 3), com espera de `retryDelayMs` (500) dobrando a cada uma. */
   retries?: number;
+  retryDelayMs?: number;
   logger?: { info(m: string): void; warn(m: string): void };
 }
 
@@ -129,23 +131,26 @@ export async function prepareBuildMedia(snapshot: unknown, opts: PrepareOptions)
         return void summary.cached++;
       }
       const timeout = () => AbortSignal.timeout(opts.timeoutMs ?? 30_000);
-      const head = await withRetry(async () => {
-        const r = await doFetch(url, { method: "HEAD", signal: timeout() });
-        if (!r.ok) throw new Error(`HEAD ${r.status}`);
-        return r;
-      }, opts.retries);
-      const kind = kindFromContentType(head.headers.get("content-type"));
-      if (kind === "skip") {
+      // Retry por imagem: HEAD, download e processamento juntos, com espera crescente entre as tentativas.
+      const result = await withRetry(
+        async () => {
+          const head = await doFetch(url, { method: "HEAD", signal: timeout() });
+          if (!head.ok) throw new Error(`HEAD ${head.status}`);
+          const contentType = head.headers.get("content-type") ?? "";
+          const kind = kindFromContentType(contentType);
+          if (kind === "skip") return "skip" as const;
+          const r = await doFetch(url, { signal: timeout() });
+          if (!r.ok) throw new Error(`GET ${r.status}`);
+          return processor({ id, data: Buffer.from(await r.arrayBuffer()), kind, contentType });
+        },
+        opts.retries ?? 3,
+        opts.retryDelayMs ?? 500,
+      );
+      if (result === "skip") {
         await writeAtomic(join(opts.cacheDir, `${id}.skip`), "");
         return void summary.skipped++;
       }
-      const contentType = head.headers.get("content-type") ?? "";
-      const data = await withRetry(async () => {
-        const r = await doFetch(url, { signal: timeout() });
-        if (!r.ok) throw new Error(`GET ${r.status}`);
-        return Buffer.from(await r.arrayBuffer());
-      }, opts.retries);
-      const processed = await processor({ id, data, kind, contentType });
+      const processed = result;
       for (const f of processed.files) await writeAtomic(join(opts.cacheDir, f.name), f.data);
       await writeAtomic(join(opts.cacheDir, `${id}.meta.json`), JSON.stringify(processed.entry));
       manifest[id] = processed.entry;

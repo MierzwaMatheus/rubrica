@@ -142,6 +142,21 @@ describe("cache em disco", () => {
     expect(Object.keys(r.manifest)).toEqual([A]);
     expect(warns[0]).toContain(B);
   });
+  it("repete a imagem que falha e só desiste depois das tentativas", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "media-"));
+    let n = 0;
+    const flaky = (async (_u: string, init?: RequestInit) => {
+      if (init?.method !== "HEAD" && ++n < 3) throw new TypeError("fetch failed");
+      return new Response(init?.method === "HEAD" ? null : "b", { headers: { "content-type": "image/png" } });
+    }) as unknown as typeof fetch;
+    const ok = await prepareBuildMedia({ a: url(A) }, { cacheDir: dir, fetch: flaky, processor: fakeProcessor, retries: 3, retryDelayMs: 1 });
+    expect(ok.summary).toMatchObject({ downloaded: 1, failed: 0 });
+    const dead = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    const bad = await prepareBuildMedia({ b: url(B) }, { cacheDir: dir, fetch: dead, processor: fakeProcessor, retries: 2, retryDelayMs: 1 });
+    expect(bad.summary).toMatchObject({ failed: 1 });
+  });
   it("copia só os arquivos em uso", async () => {
     const dir = await mkdtemp(join(tmpdir(), "media-"));
     const out = await mkdtemp(join(tmpdir(), "dist-"));

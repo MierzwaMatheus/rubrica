@@ -91,6 +91,7 @@ export function rewriteSnapshotMedia<T = SiteSnapshot>(snapshot: T, manifest: Me
   return walk(snapshot) as T;
 }
 
+/** Tenta de novo com espera crescente (`delayMs`, 2×, 4×…). */
 export async function withRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 400): Promise<T> {
   let last: unknown;
   for (let i = 0; i <= retries; i++) {
@@ -98,7 +99,7 @@ export async function withRetry<T>(fn: () => Promise<T>, retries = 2, delayMs = 
       return await fn();
     } catch (e) {
       last = e;
-      if (i < retries) await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+      if (i < retries) await new Promise((r) => setTimeout(r, delayMs * 2 ** i));
     }
   }
   throw last;

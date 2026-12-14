@@ -93,7 +93,7 @@ export function installFakeGateKey(env: Record<string, string> = GK_ENV): FakeGa
     userId,
     email: u.email,
     suspended: !!u.suspended,
-    grants: u.profile ? [{ id: `g-${userId}`, profile: u.profile, scopes: [], modifiers: [], dimensions: [] }] : [],
+    grants: u.profile ? [{ id: `g-${userId}`, profile: u.profile, permissions: [], dimensions: [] }] : [],
   });
 
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -204,9 +204,9 @@ export function gk(
     issuer,
     subject: sub,
     gv,
-    access: { profiles, scopes: [], modifiers: [] },
+    access: { profiles, permissions: [] },
     roles: profiles,
-    grants: profiles.map((profile) => ({ profile, scopes: [], modifiers: [], dimensions: {} })),
+    grants: profiles.map((profile) => ({ profile, permissions: [], dimensions: {} })),
     profile: { email, email_verified: true, ...(name ? { name } : {}) },
   } as never);
 }

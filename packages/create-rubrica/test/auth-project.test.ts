@@ -65,7 +65,9 @@ describe("esquema de acesso e instruções para quem administra o GateKey", () =
       expect("atLeastOne" in p).toBe(p.key === "root");
     }
     expect(schema.profiles.find((p) => p.key === "root")?.atLeastOne).toBe(true);
-    expect(schema).toMatchObject({ scopes: [], modifiers: [], dimensions: [] });
+    expect(schema).toMatchObject({ permissions: [], dimensions: [] });
+    expect(schema).not.toHaveProperty("scopes");
+    expect(schema).not.toHaveProperty("modifiers");
   });
 
   it("o texto traz redirecionamentos, back-channel, escopos, perfil do instalador e o JSON; sem segredo", () => {

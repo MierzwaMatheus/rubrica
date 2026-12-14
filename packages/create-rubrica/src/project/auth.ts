@@ -86,8 +86,7 @@ export function gatekeyAccessSchema() {
       exclusive: true,
       ...(key === "root" && { atLeastOne: true }),
     })),
-    scopes: [] as { key: string }[],
-    modifiers: [] as { key: string }[],
+    permissions: [] as { key: string }[],
     dimensions: [] as { key: string }[],
   };
 }

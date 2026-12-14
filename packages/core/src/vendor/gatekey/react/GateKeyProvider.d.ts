@@ -38,18 +38,16 @@ export type UseAccessResult = {
     truncated: boolean;
     can: (profile?: string | null, options?: CanOptions) => boolean;
     hasRole: (role: string) => boolean;
-    hasScope: (scope: string) => boolean;
-    hasModifier: (modifier: string) => boolean;
+    hasPermission: (permission: string) => boolean;
 };
 export declare function useAccess(): UseAccessResult;
 export type RequireAccessProps = {
     profile?: string;
-    scope?: string;
-    modifier?: string;
+    permission?: string;
     dimension?: DimensionMatch;
     fallback?: ReactNode;
     loadingFallback?: ReactNode;
     children: ReactNode;
 };
-export declare function RequireAccess({ profile, scope, modifier, dimension, fallback, loadingFallback, children, }: RequireAccessProps): import("react").JSX.Element;
+export declare function RequireAccess({ profile, permission, dimension, fallback, loadingFallback, children, }: RequireAccessProps): import("react").JSX.Element;
 //# sourceMappingURL=GateKeyProvider.d.ts.map

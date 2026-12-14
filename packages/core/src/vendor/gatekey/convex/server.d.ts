@@ -24,14 +24,12 @@ export type GateKeyGrantDimension = {
 };
 export type GateKeyGrant = {
     profile: string;
-    scopes: string[];
-    modifiers: string[];
+    permissions: string[];
     dimensions: Record<string, GateKeyGrantDimension>;
 };
 export type GateKeyAccessSummary = {
     profiles: string[];
-    scopes: string[];
-    modifiers: string[];
+    permissions: string[];
 };
 export type ParsedGateKeyAccess = {
     gv: number | null;
@@ -47,8 +45,7 @@ export type DimensionMatch = Record<string, string> | {
 };
 export type RequireAccessOptions = {
     profile?: string;
-    scope?: string;
-    modifier?: string;
+    permission?: string;
     dimension?: DimensionMatch;
 };
 export type ConvexUserIdentityLike = Record<string, unknown> & {
@@ -90,7 +87,7 @@ export declare function hasAccess(parsed: ParsedGateKeyAccess, requirement: Requ
  */
 export declare function requireAuth(ctx: ConvexAuthCtxLike): Promise<ConvexUserIdentityLike>;
 /**
- * Garante autenticação e verifica `profile`, `scope`, `modifier` e/ou `dimension`
+ * Garante autenticação e verifica `profile`, `permission` e/ou `dimension`
  * contra as claims emitidas pelo GateKey no JWT (`ctx.auth.getUserIdentity()`).
  */
 export declare function requireAccess(ctx: ConvexAuthCtxLike, requirement?: RequireAccessOptions): Promise<{

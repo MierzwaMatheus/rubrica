@@ -1,5 +1,11 @@
 # create-rubrica
 
+## 2.4.2
+
+### Patch Changes
+
+- b076c9e: Atualiza o SDK do GateKey para 0.3.0 e migra o esquema de acesso gerado pelo `create-rubrica` para o modelo unificado de `permissions`.
+
 ## 2.4.1
 
 ### Patch Changes

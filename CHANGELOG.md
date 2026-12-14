@@ -2,6 +2,18 @@
 
 O que mudou em cada versão do Rubrica (núcleo, temas e CLI `create-rubrica`). Detalhes de cada uma nas [notas da release](https://github.com/MierzwaMatheus/rubrica/releases). Para atualizar um projeto v2, veja [Atualizar o Rubrica](./docs/guia/atualizar.md); para sair da v1, [Migrar da v1](./docs/guia/migrar.md).
 
+## 2.6.0 — 2026-12-14
+
+Imagens mais leves no site publicado: o build baixa as imagens do Convex Storage, otimiza e serve do próprio site, sem mudar nada no painel nem no conteúdo.
+
+### Novidades
+- **Mídia otimizada no build:** cada imagem vira WebP de até 1600px, ganha uma variante de 800px (usada no `srcset`) e um JPG de 1200px para `og:image` e RSS. SVG e GIF seguem sem conversão; vídeo e PDF continuam no Convex. Os arquivos saem em `/_astro/media/` com cache de 1 ano.
+- **Cache incremental:** as imagens ficam em `node_modules/.cache/rubrica-media`, que a Vercel preserva. O segundo build só baixa o que é novo.
+- **Falha não quebra o build:** cada imagem tem até 3 novas tentativas com espera crescente; se mesmo assim falhar, ela segue com a URL original do Convex.
+- **Para temas e blocos:** `RawImage` ganha `srcSet` e `shareUrl`, e `ResolvedImage` ganha `srcSet` e `shareSrc` (campos opcionais, nada quebra). O `<Img>` e o carrossel já usam o `srcset`.
+
+Para receber: `npx create-rubrica@latest update`.
+
 ## 2.4.2 — 2026-12-07
 
 ### Correções

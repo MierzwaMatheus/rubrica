@@ -6,6 +6,8 @@
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { createRequire } from "node:module";
+import type SharpFn from "sharp";
 import {
   MAX_WIDTH,
   MEDIA_VERSION,
@@ -45,9 +47,15 @@ export interface PrepareResult {
 
 export const mediaCacheDir = (root: string) => join(root, "node_modules", ".cache", "rubrica-media", MEDIA_VERSION);
 
+// `require` nativo: a integração roda no carregador de config do Vite, que fecha antes do `import()` dinâmico terminar.
+let sharpModule: typeof SharpFn | undefined;
+function loadSharp(): typeof SharpFn {
+  return (sharpModule ??= createRequire(import.meta.url)("sharp") as typeof SharpFn);
+}
+
 export function sharpProcessor(): MediaProcessor {
   return async ({ id, data, kind, contentType }) => {
-    const { default: sharp } = await import("sharp");
+    const sharp = loadSharp();
     if (kind === "copy") {
       const ext = contentType.includes("svg") ? "svg" : "gif";
       let width: number | undefined;

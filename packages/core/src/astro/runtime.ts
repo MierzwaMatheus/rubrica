@@ -4,7 +4,7 @@
  * importam daqui.
  */
 // @ts-expect-error módulo virtual da integração
-import { theme, source, projectBlocks, projectComponents, fontPlan } from "virtual:rubrica/config";
+import { theme, source, projectBlocks, projectComponents, fontPlan, mediaManifest } from "virtual:rubrica/config";
 // @ts-expect-error módulo virtual da integração
 import { islands } from "virtual:rubrica/islands";
 import { adminBackend } from "virtual:rubrica/admin";
@@ -26,6 +26,7 @@ import { rssFeeds } from "../seo/rss";
 import { resolveAnalytics } from "../seo/analytics";
 import type { SiteHeadOptions } from "../seo/site-head";
 import { siteCache } from "./site-cache";
+import { rewriteSnapshotMedia, type MediaManifest } from "./media";
 import { appRoutes, appShells, type AppShell } from "../plugins/app-routes";
 import { localePrefix } from "../i18n";
 import { appBackend } from "../islands/app/client";
@@ -37,7 +38,7 @@ export const activeFontPlan = fontPlan as import("../theme/fonts").FontPlan;
 const site = siteCache<BuiltSite>(() =>
   (source as DataSource).load().then((snapshot) =>
     buildSite({
-      snapshot,
+      snapshot: Object.keys((mediaManifest as MediaManifest | undefined) ?? {}).length ? rewriteSnapshotMedia(snapshot, mediaManifest as MediaManifest) : snapshot,
       theme: activeTheme,
       blocks: [...CORE_BLOCKS, ...((projectBlocks as BlockDefinition[]) ?? [])],
       plugins: CORE_PLUGINS,

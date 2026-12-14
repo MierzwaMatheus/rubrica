@@ -34,6 +34,8 @@ export function resolveImage(raw: RawImage | undefined, opts: ResolveOptions): R
   const img: ResolvedImage = { src: raw.url, alt: pick(raw.alt, opts.locale) ?? "" };
   if (raw.width) img.width = raw.width;
   if (raw.height) img.height = raw.height;
+  if (raw.srcSet) img.srcSet = raw.srcSet;
+  if (raw.shareUrl) img.shareSrc = raw.shareUrl;
   return img;
 }
 

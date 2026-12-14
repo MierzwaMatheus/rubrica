@@ -21,6 +21,7 @@ export function Img({ image, className, sizes, priority }: { image: ResolvedImag
   return (
     <img
       src={image.src}
+      {...(image.srcSet ? { srcSet: image.srcSet } : {})}
       alt={image.alt}
       width={image.width}
       height={image.height}

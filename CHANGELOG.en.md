@@ -2,6 +2,21 @@
 
 What changed in each version of Rubrica (core, themes and the `create-rubrica` CLI). Details for each one are in the [release notes](https://github.com/MierzwaMatheus/rubrica/releases). To update a v2 project, see [Updating Rubrica](./docs/guia/atualizar.md); to leave v1, [Migrating from v1](./docs/guia/migrar.md).
 
+## 2.7.0 — 2026-12-16
+
+Schedule a post: it goes live on its own at the chosen date and time, and the site is published with it.
+
+### New
+- **Schedule a post in the panel:** the post editor gets a "Schedule" button (date and time), and the editor and the list show "scheduled for…". You can change the time, cancel or publish now.
+- **At the chosen time:** the post goes live with the scheduled date and the site is published through the deploy hook, taking the panel's other pending changes with it. If publishing fails, it retries after 1, 5 and 15 minutes; once the retries run out, the site owner gets a Telegram notice.
+- **Blog editors:** people who can't publish the site can schedule too; at the chosen time the post is released and goes out with the next publish, and the site owner is notified.
+- **MCP** (`@rubrica/mcp` 2.5.0): `posts_publish` accepts `at` (ISO 8601 date and time with an offset) and `cancelSchedule`; `posts_list` shows `scheduledFor`.
+
+### If you are updating
+- `update` regenerates `convex/rubrica/posts.ts` and `convex/rubrica/publish.ts`. The new post fields are optional: there is no data migration.
+
+To get it: `npx create-rubrica@latest update`.
+
 ## 2.6.0 — 2026-12-14
 
 Lighter images on the published site: the build downloads images from Convex Storage, optimizes them and serves them from the site itself, with no change to the panel or the content.

@@ -37,6 +37,17 @@ import { commerceTables } from "./commerce/schema";
 
 const collection = <F extends PropertyValidators>(fields: F) => ({ ...fields, ...lifecycleFields });
 
+/**
+ * Publicação agendada (posts; a coleção liga com `schedulable` em `collections.ts`).
+ * Na hora, `runScheduled` publica o item e o site. `scheduledJobId` é a função
+ * agendada no Convex, para cancelar ao mudar a hora, publicar antes ou apagar.
+ */
+export const scheduleFields = {
+  scheduledFor: v.optional(v.number()),
+  scheduledBy: v.optional(v.id("users")),
+  scheduledJobId: v.optional(v.id("_scheduled_functions")),
+};
+
 export const rubricaTables = {
   // ── Páginas ─────────────────────────────────────────────────────────────
   pages: defineTable({
@@ -65,6 +76,7 @@ export const rubricaTables = {
       /** Data da primeira publicação (epoch ms). Republicar não muda. */
       publishedAt: v.optional(v.number()),
       authorId: v.optional(v.id("users")),
+      ...scheduleFields,
     }),
   )
     .index("by_slug", ["slug"])

@@ -2,6 +2,21 @@
 
 O que mudou em cada versão do Rubrica (núcleo, temas e CLI `create-rubrica`). Detalhes de cada uma nas [notas da release](https://github.com/MierzwaMatheus/rubrica/releases). Para atualizar um projeto v2, veja [Atualizar o Rubrica](./docs/guia/atualizar.md); para sair da v1, [Migrar da v1](./docs/guia/migrar.md).
 
+## 2.7.0 — 2026-12-16
+
+Agendar a publicação de um post: ele vai ao ar sozinho na data e na hora marcadas, e o site é publicado junto.
+
+### Novidades
+- **Agendar post no painel:** o editor do post ganha o botão "Agendar" (data e hora), e o editor e a lista mostram "agendado para…". Dá para mudar a hora, cancelar ou publicar agora.
+- **Na hora marcada:** o post vai ao ar com a data agendada e o site é publicado pelo deploy hook, levando junto as outras mudanças pendentes do painel. Se a publicação falhar, o sistema tenta de novo depois de 1, 5 e 15 minutos; se as tentativas acabarem, o dono do site recebe um aviso no Telegram.
+- **Editor do blog:** quem não pode publicar o site também agenda; na hora, o post é liberado e entra na próxima publicação, e o dono do site é avisado.
+- **MCP** (`@rubrica/mcp` 2.5.0): `posts_publish` aceita `at` (data e hora ISO 8601 com fuso) e `cancelSchedule`; `posts_list` mostra `scheduledFor`.
+
+### Para quem atualiza
+- O `update` regenera `convex/rubrica/posts.ts` e `convex/rubrica/publish.ts`. Os campos novos dos posts são opcionais: não há migração de dados.
+
+Para receber: `npx create-rubrica@latest update`.
+
 ## 2.6.0 — 2026-12-14
 
 Imagens mais leves no site publicado: o build baixa as imagens do Convex Storage, otimiza e serve do próprio site, sem mudar nada no painel nem no conteúdo.

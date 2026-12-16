@@ -16,7 +16,7 @@
     "@auth/core": "^0.41.3",
     "@convex-dev/auth": "^0.0.96",
     "@convex-dev/mcp": "0.1.0-alpha.7",
-    "@rubrica/core": "^2.6.0",
+    "@rubrica/core": "file:vendor/rubrica-core-main-933389a.tgz",
     "@rubrica/theme-cyberpunk": "^2.2.0",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
@@ -26,7 +26,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "@rubrica/mcp": "^2.4.0",
+    "@rubrica/mcp": "file:vendor/rubrica-mcp-main-933389a.tgz",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "create-rubrica": "^2.4.2",
@@ -34,10 +34,8 @@
   },
   "pnpm": {
     "overrides": {
-      "tailwindcss>nanoid": "3.3.7"
-    },
-    "patchedDependencies": {
-      "@rubrica/core": "patches/@rubrica__core.patch"
+      "tailwindcss>nanoid": "3.3.7",
+      "@rubrica/core": "file:vendor/rubrica-core-main-933389a.tgz"
     }
   }
 }

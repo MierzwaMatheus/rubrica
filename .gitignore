@@ -118,3 +118,6 @@ site/public/samples/
 __pycache__/
 *.pyc
 # Perfil editorial e planos das skills de conteúdo (dados pessoais). Tire esta linha para versionar.
+
+# Rubrica gerado da main até sair no npm
+!vendor/*.tgz

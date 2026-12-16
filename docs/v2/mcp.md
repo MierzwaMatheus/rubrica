@@ -188,7 +188,7 @@ As ferramentas `block_*` mexem nos blocos de uma página (`page`: caminho ou id)
 | `<coleção>_get` | Item inteiro, por `id` (ou `slug`, em posts e projetos) |
 | `<coleção>_create` | Cria o item (em `projects`, com o mesmo conferido de `brand`). **Sempre rascunho**, a menos que `published: true` (o backend publicaria serviços, FAQ… por padrão; o MCP não) |
 | `<coleção>_update` | `patch` (mesclado por idioma), `unset` de opcionais. Em `projects`, o `brand` (a cara do cliente) é conferido antes: formato `#rrggbb` e contraste (texto sobre o fundo ≥ 4,5:1, destaque sobre o fundo ≥ 3:1, nos dois modos), com o caminho do problema (`brand.light.accent`). Com `brand.enabled: false`, só o formato |
-| `<coleção>_publish` | Publica ou despublica (`published: false`) |
+| `<coleção>_publish` | Publica ou despublica (`published: false`). Em `posts`, `at` (ISO 8601 com fuso, como `2027-01-05T09:00:00-03:00`) agenda a publicação de um rascunho: na hora, o post vai ao ar com essa data e o site é publicado com o que estiver pendente (se quem agendou é root ou admin; senão o post fica pendente e o dono recebe aviso no Telegram). Falhou, tenta de novo depois de 1, 5 e 15 min e avisa. Agendar de novo troca a hora; `cancelSchedule: true` cancela; publicar agora desfaz. `posts_list` mostra `scheduledFor` |
 | `collection_remove` | Manda um item de qualquer coleção para a lixeira |
 | `collection_reorder` | Ordem dos itens |
 
@@ -269,7 +269,7 @@ Quando um módulo do backend (contatos, publicação) ainda não existe, o MCP d
 
 1. `media_upload { "path": "./capa.png", "folder": "/blog", "alt": { "pt-BR": "...", "en": "..." } }` → prévia; depois `dryRun: false` devolve `result.image`.
 2. `posts_create { "title": {...}, "content": {...}, "cover": <image>, "tags": ["..."] }` → prévia; depois `dryRun: false`. Nasce como rascunho.
-3. Só quando a pessoa pedir: `posts_publish { "id": "..." }` e, depois, `site_publish`.
+3. Só quando a pessoa pedir: `posts_publish { "id": "..." }` e, depois, `site_publish`. Para uma data futura: `posts_publish { "id": "...", "at": "2027-01-05T09:00:00-03:00" }` (o site é publicado sozinho na hora).
 
 **Completar a tradução para inglês**: prompt `traduzir-conteudo` com `idioma: en`.
 

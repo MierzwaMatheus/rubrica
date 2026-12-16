@@ -40,7 +40,7 @@ export function writingGuide(): string {
 
 ## Gravar com segurança
 - Toda gravação começa em prévia (dryRun). Mostre o antes/depois e espere o "ok".
-- Rascunho primeiro; publicar só a pedido. O site estático só muda no próximo rebuild (site_publish).
+- Rascunho primeiro; publicar só a pedido. O site estático só muda no próximo rebuild (site_publish). Post com data futura: posts_publish com "at" (ISO 8601 com fuso); na hora, o post e o site são publicados sozinhos.
 - Mudar slug ou caminho quebra links já compartilhados: só com pedido explícito.
 - Respeite o papel: se uma ferramenta recusar por permissão, avise a pessoa em vez de tentar contornar.
 `;

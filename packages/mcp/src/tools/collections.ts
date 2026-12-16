@@ -14,9 +14,23 @@ import { pluginEnabled, siteLocales } from "../state";
 import { filledLocales, prop } from "./shared";
 import { commit, ToolInputError, type FieldProblem, type ToolContext, type ToolDef } from "./types";
 
-type Item = Record<string, unknown> & { _id: string; published?: boolean; deletedAt?: number; slug?: string; updatedAt?: number; featured?: boolean; order?: number; tags?: string[] };
+type Item = Record<string, unknown> & { _id: string; published?: boolean; scheduledFor?: number; deletedAt?: number; slug?: string; updatedAt?: number; featured?: boolean; order?: number; tags?: string[] };
 
 const fn = (spec: CollectionSpec, name: string) => `rubrica/${spec.name}:${name}`;
+
+/** Coleções com publicação agendada no backend (`schedulable` no núcleo). */
+const SCHEDULABLE = new Set(["posts"]);
+
+/** Data e hora ISO 8601 com fuso ("2027-01-05T09:00:00-03:00"): sem fuso, a hora seria ambígua. */
+export function parseScheduleAt(value: string, now = Date.now()): number {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) {
+    throw new ToolInputError(`"at" precisa de data, hora e fuso em ISO 8601, como 2027-01-05T09:00:00-03:00 (recebi ${value}).`);
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) throw new ToolInputError(`"at" inválido: ${value}.`);
+  if (at < now + 60_000) throw new ToolInputError(`"at" precisa estar pelo menos 1 minuto à frente (recebi ${value}).`);
+  return at;
+}
 
 function summarize(spec: CollectionSpec, item: Item, ctx: ToolContext) {
   const locales = siteLocales(ctx.state);
@@ -28,6 +42,7 @@ function summarize(spec: CollectionSpec, item: Item, ctx: ToolContext) {
     label: itemLabel(spec, item, lang),
     ...(item.slug ? { slug: item.slug } : {}),
     published: item.published ?? false,
+    ...(typeof item.scheduledFor === "number" && !item.published ? { scheduledFor: new Date(item.scheduledFor).toISOString() } : {}),
     ...(item.featured ? { featured: true } : {}),
     ...(item.deletedAt ? { deleted: true } : {}),
     order: item.order,
@@ -211,27 +226,77 @@ export function collectionTools(spec: CollectionSpec): ToolDef[] {
     {
       name: `${spec.name}_publish`,
       title: `Publicar ou despublicar ${spec.singular}`,
-      description: `Publica ${spec.singular} (entra no site no próximo rebuild) ou volta para rascunho.`,
+      description: SCHEDULABLE.has(spec.name)
+        ? `Publica ${spec.singular} agora (entra no site no próximo rebuild), volta para rascunho ou agenda a publicação. Com \`at\` (ISO 8601 com fuso), o ${spec.singular} continua rascunho até a hora; nela, vai ao ar com essa data e o site é publicado com as outras mudanças pendentes (se o papel de quem agendou publica o site; senão, o dono é avisado). Agendar de novo troca a hora; \`cancelSchedule\` cancela; publicar agora desfaz o agendamento.`
+        : `Publica ${spec.singular} (entra no site no próximo rebuild) ou volta para rascunho.`,
       access,
       write: true,
       input: () => ({
         type: "object",
-        properties: { id: prop.string(`Id (de ${spec.name}_list).`), published: { type: "boolean", default: true, description: "true publica; false despublica." } },
+        properties: {
+          id: prop.string(`Id (de ${spec.name}_list).`),
+          published: { type: "boolean", default: true, description: "true publica; false despublica." },
+          ...(SCHEDULABLE.has(spec.name)
+            ? {
+                at: prop.string("Agenda a publicação para esta data e hora, em ISO 8601 com fuso (2027-01-05T09:00:00-03:00). Só para rascunho."),
+                cancelSchedule: prop.bool("Cancela o agendamento; o item continua rascunho."),
+              }
+            : {}),
+        },
         required: ["id"],
         additionalProperties: false,
       }),
-      async handler(args: { id: string; published?: boolean }, ctx) {
+      async handler(args: { id: string; published?: boolean; at?: string; cancelSchedule?: boolean }, ctx) {
         const item = await load(ctx, spec, { id: args.id });
-        const published = args.published ?? true;
+        const label = itemLabel(spec, item, ctx.state.settings?.locales.default);
         const locales = siteLocales(ctx.state);
-        const warnings = published ? contentWarnings(Object.fromEntries(spec.requiredText.map((k) => [k, item[k]])), locales) : [];
         if (item.deletedAt) throw new RubricaError("O item está na lixeira.", "validation");
+        const scheduled = typeof item.scheduledFor === "number" ? new Date(item.scheduledFor).toISOString() : undefined;
+
+        if (args.cancelSchedule) {
+          if (args.at || args.published === false) throw new ToolInputError("cancelSchedule não combina com at nem com published false.");
+          return commit(ctx, {
+            summary: scheduled ? `Cancelar o agendamento de ${spec.singular} "${label}" (${scheduled}); continua rascunho.` : `${label}: não há agendamento.`,
+            changes: scheduled ? diffValues({ scheduledFor: scheduled }, { scheduledFor: undefined }) : [],
+            warnings: [],
+            apply: async () => {
+              if (scheduled) await ctx.client.mutation(fn(spec, "unschedule"), { id: args.id });
+            },
+          });
+        }
+
+        if (args.at !== undefined) {
+          if (!SCHEDULABLE.has(spec.name)) throw new ToolInputError(`${spec.label} não aceitam agendamento.`);
+          if (args.published === false) throw new ToolInputError("at agenda uma publicação: não combina com published false.");
+          if (item.published) throw new RubricaError("O item já está publicado.", "validation");
+          const at = parseScheduleAt(args.at);
+          const when = new Date(at).toISOString();
+          const publishesSite = can(ctx.state.me?.role, "publish");
+          return commit(ctx, {
+            summary: `Agendar ${spec.singular} "${label}" para ${args.at}.`,
+            changes: diffValues({ scheduledFor: scheduled }, { scheduledFor: when }),
+            warnings: [
+              ...contentWarnings(Object.fromEntries(spec.requiredText.map((k) => [k, item[k]])), locales),
+              publishesSite
+                ? "Na hora marcada o site é publicado, e as outras mudanças pendentes do painel vão junto."
+                : "O seu papel não publica o site: na hora, o item é liberado e entra na próxima publicação; o dono do site é avisado.",
+            ],
+            apply: async () => {
+              await ctx.client.mutation(fn(spec, "schedule"), { id: args.id, at });
+            },
+          });
+        }
+
+        const published = args.published ?? true;
+        const warnings = published ? contentWarnings(Object.fromEntries(spec.requiredText.map((k) => [k, item[k]])), locales) : [];
+        if (scheduled) warnings.push(`O agendamento para ${scheduled} será desfeito.`);
         return commit(ctx, {
-          summary: `${published ? "Publicar" : "Despublicar"} ${spec.singular} "${itemLabel(spec, item, ctx.state.settings?.locales.default)}".`,
+          summary: `${published ? "Publicar" : "Despublicar"} ${spec.singular} "${label}".`,
           changes: diffValues({ published: item.published ?? false }, { published }),
           warnings,
           apply: async () => {
             if ((item.published ?? false) !== published) await ctx.client.mutation(fn(spec, published ? "publish" : "unpublish"), { id: args.id });
+            else if (scheduled) await ctx.client.mutation(fn(spec, "unschedule"), { id: args.id });
           },
         });
       },

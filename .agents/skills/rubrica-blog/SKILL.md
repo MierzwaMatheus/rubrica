@@ -63,7 +63,7 @@ Monte `plano.json` com `"origem": "rubrica-blog"`, o `convex` do `status` e, nes
 2. `imagem` para cada imagem do corpo, e use `{{id.url}}` no `src` dos dois HTML;
 3. `post-criar` com `titulo`/`enTitulo`, `subtitulo`/`enSubtitulo`, `slug` (kebab-case, sem acento), `arquivo: "corpo.html"`, `enArquivo: "corpo-en.html"`, `tags`, `leitura` (ex.: "8 min", cerca de 200 palavras por minuto), `seoDescricao`/`enSeoDescricao` (a descrição para o Google do `seo.md`, nos dois idiomas), `seoTitulo`/`enSeoTitulo` só se o `seo.md` sugerir um título para o Google diferente do título e, só se houver o passo `capa`, `imagemId: "{{capa.id}}"`. `tags` é uma lista (`["React", "Convex"]`).
 
-Depois passe para a skill `rubrica`: `$RB aplicar-plano .rubrica/planos/<pasta>/plano.json --verificar`, mostre a prévia, espere o "ok" ⏸ e aplique. O post nasce **rascunho**. Publicar (`post-publicar`) e reconstruir o site (`publicar-site`) só se a pessoa pedir.
+Depois passe para a skill `rubrica`: `$RB aplicar-plano .rubrica/planos/<pasta>/plano.json --verificar`, mostre a prévia, espere o "ok" ⏸ e aplique. O post nasce **rascunho**. Publicar (`post-publicar`) e reconstruir o site (`publicar-site`) só se a pessoa pedir. Se ela quiser o post no ar numa data futura (v2), agende pelo MCP: `posts_publish` com `at` em ISO 8601 com fuso (pergunte a data, a hora e o fuso se faltar), mostre a prévia e espere o "ok" ⏸; na hora, o post e o site são publicados sozinhos.
 
 ## Opcional: texto curto de divulgação
 

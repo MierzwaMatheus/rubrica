@@ -68,6 +68,30 @@ describe("coleções pelo MCP", () => {
     expect((await call(runtime, "posts_list", { published: true })).body.items).toHaveLength(0);
   });
 
+  it("posts_publish com at agenda, mostra no list e cancela; publicar agora desfaz", async () => {
+    const { runtime, client } = await runtimeFor(t, "blog-editor");
+    const id = (await call(runtime, "posts_create", { title: { "pt-BR": "Oi" }, content: { "pt-BR": "<p>a</p>" }, dryRun: false })).body.result.id as string;
+    const at = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+    const preview = await call(runtime, "posts_publish", { id, at });
+    expect(preview.body).toMatchObject({ applied: false, dryRun: true });
+    expect(preview.body.warnings.join(" ")).toMatch(/não publica o site/);
+    expect(client.writes()).toHaveLength(1);
+    await call(runtime, "posts_publish", { id, at, dryRun: false });
+    expect((await call(runtime, "posts_list")).body.items[0]).toMatchObject({ published: false, scheduledFor: at });
+
+    expect((await call(runtime, "posts_publish", { id, at: "2027-01-05T09:00", dryRun: false })).isError).toBe(true);
+    expect((await call(runtime, "posts_publish", { id, at: "2000-01-05T09:00:00Z", dryRun: false })).isError).toBe(true);
+
+    await call(runtime, "posts_publish", { id, cancelSchedule: true, dryRun: false });
+    expect((await call(runtime, "posts_list")).body.items[0].scheduledFor).toBeUndefined();
+
+    await call(runtime, "posts_publish", { id, at, dryRun: false });
+    await call(runtime, "posts_publish", { id, dryRun: false });
+    expect((await call(runtime, "posts_list")).body.items[0]).toMatchObject({ published: true });
+    expect((await call(runtime, "posts_list")).body.items[0].scheduledFor).toBeUndefined();
+    expect((await call(runtime, "posts_publish", { id, at, dryRun: false })).isError).toBe(true);
+  });
+
   it("collection_remove manda para a lixeira e collection_reorder valida os ids", async () => {
     const { runtime } = await runtimeFor(t, "content-editor");
     const a = (await call(runtime, "faq_create", { question: { "pt-BR": "A?" }, answer: { "pt-BR": "a" }, dryRun: false })).body.result.id;

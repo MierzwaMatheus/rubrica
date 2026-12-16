@@ -23,10 +23,11 @@
  * continua valendo para quem lê uma vez só (MCP).
  */
 import { v } from "convex/values";
-import { actionUserId, requireRole } from "./auth";
+import { actionUserId, getUserRole, requireRole } from "./auth";
 import { logAudit } from "./audit";
 import { currentPublishState, type SettledPublishState } from "./lib/publishState";
-import { action, internalMutation, query, ref, type Doc, type Id, type MutationCtx, type ReaderCtx } from "./server";
+import { can } from "./lib/roles";
+import { action, internalAction, internalMutation, query, ref, type Doc, type Id, type MutationCtx, type ReaderCtx } from "./server";
 
 export const MIN_INTERVAL_MS = 60_000;
 /**
@@ -36,11 +37,21 @@ export const MIN_INTERVAL_MS = 60_000;
  */
 export const PUBLISHING_WINDOW_MS = 5 * 60_000;
 
+/**
+ * Novas tentativas da publicação agendada (depois de 1, 5 e 15 min). Esgotadas, o dono
+ * do site recebe um aviso.
+ */
+export const SCHEDULED_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+
+/** Ações de `admin.*` que não mudam o site (agendar não publica nada ainda). */
+const NOT_SITE_EVENTS = new Set(["admin.schedule", "admin.unschedule"]);
+
 /** Alvos de `admin.*` que aparecem no site (coleções e páginas). */
 const SITE_TARGETS = new Set(["page", "posts", "projects", "services", "testimonials", "faq", "resume", "routine", "plans", "team"]);
 
 /** A ação registrada muda o site publicado? */
 export function affectsSite(entry: Pick<Doc<"auditLog">, "eventType" | "targetType">): boolean {
+  if (NOT_SITE_EVENTS.has(entry.eventType)) return false;
   const [scope] = entry.eventType.split(".");
   if (scope === "admin" || scope === "page") return SITE_TARGETS.has(entry.targetType ?? "");
   if (scope === "settings" || scope === "texts" || scope === "plugin") return true;
@@ -96,11 +107,38 @@ async function computeStatus(ctx: ReaderCtx) {
   };
 }
 
+/** POST no deploy hook; devolve a mensagem do erro, se houver. */
+async function callHook(url: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(url, { method: "POST" });
+    if (!res.ok) return `O provedor recusou o deploy hook: HTTP ${res.status}`;
+  } catch (e) {
+    return `Não foi possível chamar o deploy hook: ${(e as Error).message}`;
+  }
+  return undefined;
+}
+
+/** Limite de uma chamada por minuto. Devolve a mensagem quando ainda não pode. */
+function tooSoon(state: Doc<"publishState"> | null, now: number): string | undefined {
+  if (!state?.lastAttemptAt || now - state.lastAttemptAt >= MIN_INTERVAL_MS) return undefined;
+  const seconds = Math.ceil((state.lastAttemptAt + MIN_INTERVAL_MS - now) / 1000);
+  return `Publicação recente. Tente de novo em ${seconds} s.`;
+}
+
+type ScheduledBegin =
+  | { go: true; startedAt: number; userId: Id<"users"> }
+  | { go: false; retry: boolean; message: string; notify: boolean };
+
+type ScheduledArgs = { userId?: Id<"users">; attempt: number; label: string };
+
 type TriggerResult = { ok: true; skipped?: false } | { ok: true; skipped: true; message: string } | { ok: false; message: string };
 
 const refs = {
   begin: ref<"mutation", { force: boolean }, { go: true; startedAt: number; userId: Id<"users"> } | { go: false; message: string; error: boolean }>("mutation", "publish", "begin"),
   finish: ref<"mutation", { startedAt: number; userId: Id<"users">; ok: boolean; error?: string }, null>("mutation", "publish", "finish"),
+  beginScheduled: ref<"mutation", { userId?: Id<"users"> }, ScheduledBegin>("mutation", "publish", "beginScheduled"),
+  scheduledTrigger: ref<"action", ScheduledArgs, null>("action", "publish", "scheduledTrigger"),
+  notifyAdmin: ref<"action", { message: string }, null>("action", "commerce", "notifyAdmin"),
 };
 
 export function publishFunctions() {
@@ -121,14 +159,7 @@ export function publishFunctions() {
         await actionUserId(ctx);
         const begin = await ctx.runMutation(refs.begin, { force: args.force ?? false });
         if (!begin.go) return begin.error ? { ok: false, message: begin.message } : { ok: true, skipped: true, message: begin.message };
-        const url = deployHookUrl();
-        let error: string | undefined;
-        try {
-          const res = await fetch(url!, { method: "POST" });
-          if (!res.ok) error = `O provedor recusou o deploy hook: HTTP ${res.status}`;
-        } catch (e) {
-          error = `Não foi possível chamar o deploy hook: ${(e as Error).message}`;
-        }
+        const error = await callHook(deployHookUrl()!);
         await ctx.runMutation(refs.finish, { startedAt: begin.startedAt, userId: begin.userId, ok: !error, ...(error ? { error } : {}) });
         return error ? { ok: false, message: error } : { ok: true };
       },
@@ -146,10 +177,8 @@ export function publishFunctions() {
         }
         const state = await getState(ctx);
         const now = Date.now();
-        if (state?.lastAttemptAt && now - state.lastAttemptAt < MIN_INTERVAL_MS) {
-          const seconds = Math.ceil((state.lastAttemptAt + MIN_INTERVAL_MS - now) / 1000);
-          return { go: false as const, error: false, message: `Publicação recente. Tente de novo em ${seconds} s.` };
-        }
+        const wait = tooSoon(state, now);
+        if (wait) return { go: false as const, error: false, message: wait };
         if (!args.force && (await pendingChanges(ctx, state?.publishedUpTo)) === 0) {
           return { go: false as const, error: false, message: "Nada novo para publicar." };
         }
@@ -175,6 +204,58 @@ export function publishFunctions() {
           success: args.ok,
         });
         return null;
+      },
+    }),
+
+    /**
+     * Publicação do site pedida por um post agendado (`runScheduled` das coleções), em
+     * nome de quem agendou. Falhou ou caiu no limite de 1 por minuto: tenta de novo
+     * (`SCHEDULED_RETRY_DELAYS_MS`); esgotou, avisa o dono do site.
+     */
+    scheduledTrigger: internalAction({
+      args: { userId: v.optional(v.id("users")), attempt: v.number(), label: v.string() },
+      handler: async (ctx, args): Promise<null> => {
+        const begin = await ctx.runMutation(refs.beginScheduled, args.userId ? { userId: args.userId } : {});
+        let error: string | undefined;
+        let retry = true;
+        if (begin.go) {
+          error = await callHook(deployHookUrl()!);
+          await ctx.runMutation(refs.finish, { startedAt: begin.startedAt, userId: begin.userId, ok: !error, ...(error ? { error } : {}) });
+          if (!error) return null;
+        } else {
+          error = begin.message;
+          retry = begin.retry;
+          if (!retry && !begin.notify) return null;
+        }
+        const delay = SCHEDULED_RETRY_DELAYS_MS[args.attempt];
+        if (retry && delay !== undefined) {
+          await ctx.scheduler.runAfter(delay, refs.scheduledTrigger, { ...args, attempt: args.attempt + 1 });
+          return null;
+        }
+        const what = retry ? `A publicação do site falhou depois de ${SCHEDULED_RETRY_DELAYS_MS.length + 1} tentativas` : "O site não foi publicado";
+        await ctx.scheduler.runAfter(0, refs.notifyAdmin, {
+          message: `O post agendado "${args.label}" foi liberado. ${what}: ${error}. Publique pelo painel.`,
+        });
+        return null;
+      },
+    }),
+
+    /** Como `begin`, sem login: confere quem agendou, a configuração e o limite. */
+    beginScheduled: internalMutation({
+      args: { userId: v.optional(v.id("users")) },
+      handler: async (ctx, args): Promise<ScheduledBegin> => {
+        // Sem hook o painel já mostra "não configurado": o post fica pendente, sem aviso.
+        if (!deployHookUrl()) return { go: false, retry: false, notify: false, message: "publicação não configurada" };
+        const role = args.userId ? await getUserRole(ctx, args.userId) : null;
+        if (!args.userId || !can(role, "publish")) {
+          return { go: false, retry: false, notify: true, message: "quem agendou não tem permissão para publicar o site" };
+        }
+        const state = await getState(ctx);
+        const now = Date.now();
+        const wait = tooSoon(state, now);
+        if (wait) return { go: false, retry: true, notify: true, message: wait };
+        await patchState(ctx, { lastAttemptAt: now });
+        return { go: true, startedAt: now, userId: args.userId };
       },
     }),
 

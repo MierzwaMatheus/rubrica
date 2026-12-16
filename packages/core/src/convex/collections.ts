@@ -6,12 +6,12 @@
  * `publish`, `unpublish`, `reorder`, `remove` (lixeira), `restore` e
  * `removePermanently` (as duas últimas só root). Posts e projetos têm slug estável.
  */
-import { v, type GenericValidator, type PropertyValidators } from "convex/values";
+import { v, type GenericId, type GenericValidator, type PropertyValidators } from "convex/values";
 import type { BlockInstance, CaseBrand, CollectionName } from "../content/types";
 import { validateBrand } from "../theme/brand";
 import type { Localized } from "../i18n";
 import { requireRole } from "./auth";
-import { logUserAction } from "./audit";
+import { logAudit, logUserAction } from "./audit";
 import { cleanFields, optionalKeys } from "./lib/clean";
 import { sanitizeLocalizedHtml } from "./lib/sanitize";
 import { anyText, filledLocales } from "./lib/text";
@@ -22,7 +22,7 @@ import { insertionIndex, preparePageBlocks } from "./lib/blocks";
 import { sectionsToBlocks } from "../content/legacy";
 import { getSettingsDoc, pluginForCollection, requirePlugin } from "./plugins";
 import type { RubricaRuntime } from "./runtime";
-import { internalMutation, mutation, query, type Doc, type Id, type MutationCtx } from "./server";
+import { internalMutation, mutation, query, ref, type Doc, type Id, type MutationCtx } from "./server";
 import { COLLECTION_TABLES, type CollectionTable } from "./schema";
 import {
   faqFields,
@@ -62,7 +62,18 @@ export interface CollectionSpec<F extends PropertyValidators, E extends Property
   prepareAsync?: (ctx: MutationCtx, data: Data) => Promise<Data>;
   /** Campos a mais ao publicar (posts: data da primeira publicação). */
   onPublish?: (doc: Data, now: number) => Data;
+  /**
+   * Aceita publicação agendada (`schedule`, `unschedule` e a interna `runScheduled`).
+   * A tabela precisa dos `scheduleFields` do schema.
+   */
+  schedulable?: boolean;
 }
+
+/** Antecedência mínima e máxima de um agendamento. */
+export const SCHEDULE_MIN_AHEAD_MS = 60_000;
+export const SCHEDULE_MAX_AHEAD_MS = 366 * 24 * 60 * 60_000;
+
+type ScheduleArgs = { id: Id<CollectionTable>; at: number };
 
 function labelText(label: Localized<string> | string | undefined): string {
   return typeof label === "string" ? label : anyText(label);
@@ -94,6 +105,13 @@ export function collectionFunctions<F extends PropertyValidators, E extends Prop
     const doc = await db(ctx).get(id);
     if (!doc) throw new Error("Item não encontrado");
     return doc;
+  }
+
+  /** Cancela o agendamento do item, se houver, e devolve os campos a limpar. */
+  async function clearSchedule(ctx: MutationCtx, doc: Data): Promise<Data> {
+    if (!spec.schedulable || doc.scheduledFor === undefined) return {};
+    if (typeof doc.scheduledJobId === "string") await ctx.scheduler.cancel(doc.scheduledJobId as GenericId<"_scheduled_functions">);
+    return { scheduledFor: undefined, scheduledBy: undefined, scheduledJobId: undefined };
   }
 
   function prepare(data: Data, creating: boolean): Data {
@@ -210,7 +228,9 @@ export function collectionFunctions<F extends PropertyValidators, E extends Prop
         if (doc.deletedAt !== undefined) throw new Error("O item está na lixeira");
         const now = Date.now();
         const extra = published && spec.onPublish ? spec.onPublish(doc, now) : {};
-        await db(ctx).patch(args.id, { published, ...extra, updatedAt: now, updatedBy: userId });
+        // Publicar agora ou despublicar desfaz o agendamento.
+        const unscheduled = await clearSchedule(ctx, doc);
+        await db(ctx).patch(args.id, { published, ...extra, ...unscheduled, updatedAt: now, updatedBy: userId });
         await logUserAction(ctx, userId, published ? "admin.publish" : "admin.unpublish", target(args.id, doc));
         return null;
       },
@@ -234,7 +254,8 @@ export function collectionFunctions<F extends PropertyValidators, E extends Prop
     handler: async (ctx, args) => {
       const { userId } = await guardWrite(ctx);
       const doc = await load(ctx, args.id);
-      await db(ctx).patch(args.id, { deletedAt: Date.now(), deletedBy: userId });
+      const unscheduled = await clearSchedule(ctx, doc);
+      await db(ctx).patch(args.id, { deletedAt: Date.now(), deletedBy: userId, ...unscheduled });
       await logUserAction(ctx, userId, "admin.delete", target(args.id, doc), { softDelete: true });
       return null;
     },
@@ -261,7 +282,78 @@ export function collectionFunctions<F extends PropertyValidators, E extends Prop
       return null;
     },
   });
+  /** Agenda (ou muda a hora de) a publicação de um rascunho. */
+  const schedule = mutation({
+    args: { id: vId, at: v.number() },
+    handler: async (ctx, args) => {
+      if (!spec.schedulable) throw new Error("Esta coleção não aceita agendamento");
+      const { userId } = await guardWrite(ctx);
+      const doc = await load(ctx, args.id);
+      if (doc.deletedAt !== undefined) throw new Error("O item está na lixeira");
+      if (doc.published) throw new Error("O item já está publicado");
+      const now = Date.now();
+      if (!Number.isFinite(args.at) || args.at < now + SCHEDULE_MIN_AHEAD_MS) throw new Error("Escolha um horário pelo menos 1 minuto à frente");
+      if (args.at > now + SCHEDULE_MAX_AHEAD_MS) throw new Error("Agende para no máximo um ano à frente");
+      await clearSchedule(ctx, doc);
+      const jobId = await ctx.scheduler.runAt(args.at, ref<"mutation", ScheduleArgs, null>("mutation", spec.name, "runScheduled"), { id: args.id as Id<CollectionTable>, at: args.at });
+      await db(ctx).patch(args.id, { scheduledFor: args.at, scheduledBy: userId, scheduledJobId: jobId, updatedAt: now, updatedBy: userId });
+      await logUserAction(ctx, userId, "admin.schedule", target(args.id, doc), { at: args.at, ...(doc.scheduledFor !== undefined ? { previous: doc.scheduledFor } : {}) });
+      return null;
+    },
+  });
+
+  /** Cancela o agendamento; o item continua rascunho. */
+  const unschedule = mutation({
+    args: { id: vId },
+    handler: async (ctx, args) => {
+      const { userId } = await guardWrite(ctx);
+      const doc = await load(ctx, args.id);
+      if (doc.scheduledFor === undefined) return null;
+      const unscheduled = await clearSchedule(ctx, doc);
+      await db(ctx).patch(args.id, { ...unscheduled, updatedAt: Date.now(), updatedBy: userId });
+      await logUserAction(ctx, userId, "admin.unschedule", target(args.id, doc), { at: doc.scheduledFor });
+      return null;
+    },
+  });
+
+  /**
+   * A hora chegou: publica o item (com a data marcada) e pede a publicação do site em
+   * nome de quem agendou. Agendamento trocado, cancelado ou item já publicado: nada.
+   */
+  const runScheduled = internalMutation({
+    args: { id: vId, at: v.number() },
+    handler: async (ctx, args) => {
+      const doc = (await db(ctx).get(args.id)) as Data | null;
+      if (!doc || doc.deletedAt !== undefined || doc.published || doc.scheduledFor !== args.at) return null;
+      const extra = spec.onPublish ? spec.onPublish(doc, args.at) : {};
+      await db(ctx).patch(args.id, {
+        published: true,
+        ...extra,
+        scheduledFor: undefined,
+        scheduledBy: undefined,
+        scheduledJobId: undefined,
+        updatedAt: Date.now(),
+      });
+      const label = labelText(spec.label(doc));
+      await logAudit(ctx, {
+        eventType: "admin.publish",
+        actorType: "system",
+        targetType: spec.name,
+        targetId: args.id,
+        metadata: { scheduled: true, scheduledBy: doc.scheduledBy, label },
+        success: true,
+      });
+      await ctx.scheduler.runAfter(
+        0,
+        ref<"action", { userId?: Id<"users">; attempt: number; label: string }, null>("action", "publish", "scheduledTrigger"),
+        { ...(doc.scheduledBy ? { userId: doc.scheduledBy as Id<"users"> } : {}), attempt: 0, label },
+      );
+      return null;
+    },
+  });
   /* eslint-enable @typescript-eslint/no-explicit-any */
+
+  const scheduling = { schedule, unschedule, runScheduled };
 
   return {
     list,
@@ -274,6 +366,7 @@ export function collectionFunctions<F extends PropertyValidators, E extends Prop
     remove,
     restore,
     removePermanently,
+    ...(spec.schedulable ? scheduling : ({} as Partial<typeof scheduling>)),
   };
 }
 
@@ -313,7 +406,7 @@ const sanitizeProject = (data: Data): Data => {
 };
 
 export function postsFunctions(rt: RubricaRuntime) {
-  return collectionFunctions(rt, {
+  const fns = collectionFunctions(rt, {
     name: "posts",
     fields: postFields,
     extra: slugArg,
@@ -325,7 +418,9 @@ export function postsFunctions(rt: RubricaRuntime) {
     sanitize: sanitizePost,
     // A data da primeira publicação fica: republicar não muda a data do post.
     onPublish: (doc, now) => (typeof doc.publishedAt === "number" ? {} : { publishedAt: now }),
+    schedulable: true,
   });
+  return fns as typeof fns & Required<Pick<typeof fns, "schedule" | "unschedule" | "runScheduled">>;
 }
 
 export function projectsFunctions(rt: RubricaRuntime) {

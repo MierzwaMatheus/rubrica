@@ -40,6 +40,7 @@ const clone = <T>(v: T): T => structuredClone(v);
 /** Alvos de ações que mudam o site (espelha `affectsSite` do backend). */
 const SITE_TARGETS = new Set(["page", ...COLLECTIONS]);
 export function demoAffectsSite(entry: { eventType: string; targetType?: string }): boolean {
+  if (entry.eventType === "admin.schedule" || entry.eventType === "admin.unschedule") return false;
   const [scope] = entry.eventType.split(".");
   if (scope === "admin" || scope === "page") return SITE_TARGETS.has((entry.targetType ?? "") as never);
   if (scope === "settings" || scope === "texts" || scope === "plugin") return true;
@@ -160,6 +161,13 @@ export function businessHandlers(host: BusinessHost): { queries: Handlers; mutat
   };
 
   // ── Coleções ──────────────────────────────────────────────────────────
+  const demoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const unscheduleDoc = (doc: DemoDoc) => {
+    const timer = demoTimers.get(doc._id as string);
+    if (timer) clearTimeout(timer);
+    demoTimers.delete(doc._id as string);
+    doc.scheduledFor = undefined;
+  };
   for (const name of COLLECTIONS) {
     const rules = COLLECTION_RULES[name];
     const owner = host.plugins.find((p) => p.collections?.includes(name))?.id;
@@ -249,8 +257,37 @@ export function businessHandlers(host: BusinessHost): { queries: Handlers; mutat
       doc.updatedAt = Date.now();
       return null;
     };
-    mutations[`${name}:publish`] = setPublished(true);
-    mutations[`${name}:unpublish`] = setPublished(false);
+    mutations[`${name}:publish`] = (args) => (unscheduleDoc(find(items(), args.id, "Item")), setPublished(true)(args));
+    mutations[`${name}:unpublish`] = (args) => (unscheduleDoc(find(items(), args.id, "Item")), setPublished(false)(args));
+    if (name === "posts") {
+      // Na demonstração o relógio é o do navegador: um setTimeout faz o papel do agendador do Convex.
+      mutations[`${name}:schedule`] = (args) => {
+        guard(true);
+        const doc = find(items(), args.id, "Item");
+        if (doc.deletedAt !== undefined) throw new Error("O item está na lixeira");
+        if (doc.published) throw new Error("O item já está publicado");
+        const at = args.at as number;
+        if (at < Date.now() + 60_000) throw new Error("Escolha um horário pelo menos 1 minuto à frente");
+        unscheduleDoc(doc);
+        doc.scheduledFor = at;
+        const delay = at - Date.now();
+        if (delay < 2 ** 31 - 1) {
+          demoTimers.set(doc._id, setTimeout(() => {
+            if (doc.scheduledFor !== at || doc.published || doc.deletedAt !== undefined) return;
+            doc.published = true;
+            if (typeof doc.publishedAt !== "number") doc.publishedAt = at;
+            doc.scheduledFor = undefined;
+            host.changed();
+          }, delay));
+        }
+        return null;
+      };
+      mutations[`${name}:unschedule`] = (args) => {
+        guard(true);
+        unscheduleDoc(find(items(), args.id, "Item"));
+        return null;
+      };
+    }
     mutations[`${name}:reorder`] = (args) => {
       guard(true);
       (args.ids as string[]).forEach((id, order) => (find(items(), id, "Item").order = order));
@@ -258,6 +295,7 @@ export function businessHandlers(host: BusinessHost): { queries: Handlers; mutat
     };
     mutations[`${name}:remove`] = (args) => {
       guard(true);
+      unscheduleDoc(find(items(), args.id, "Item"));
       find(items(), args.id, "Item").deletedAt = Date.now();
       return null;
     };

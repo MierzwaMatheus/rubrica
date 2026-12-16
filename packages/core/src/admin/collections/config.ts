@@ -35,6 +35,8 @@ export interface CollectionConfig {
   seo?: boolean;
   tags?: boolean;
   featured?: boolean;
+  /** Aceita agendar a publicação (backend: `schedulable` em `convex/collections.ts`). */
+  schedulable?: boolean;
   /** Ordem manual (setas). Posts ordenam por data de publicação. */
   reorderable: boolean;
   /**
@@ -270,6 +272,7 @@ export const COLLECTION_CONFIGS: Record<CollectionName, CollectionConfig> = {
     plural: "posts",
     description: "Posts com capa, etiquetas e SEO. O endereço de cada post não muda sozinho.",
     fields: POST_FIELDS,
+    schedulable: true,
     docKeys: ["title", "excerpt", "cover", "content", "author", "tags", "featured", "seo"],
     required: ["title", "content"],
     slug: true,

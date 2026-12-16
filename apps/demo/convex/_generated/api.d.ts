@@ -16,11 +16,13 @@ import type * as rubrica_aiResumes from "../rubrica/aiResumes.js";
 import type * as rubrica_asaas from "../rubrica/asaas.js";
 import type * as rubrica_audit from "../rubrica/audit.js";
 import type * as rubrica_checkouts from "../rubrica/checkouts.js";
+import type * as rubrica_collections from "../rubrica/collections.js";
 import type * as rubrica_commerce from "../rubrica/commerce.js";
 import type * as rubrica_contacts from "../rubrica/contacts.js";
-import type * as rubrica_collections from "../rubrica/collections.js";
 import type * as rubrica_contractTemplates from "../rubrica/contractTemplates.js";
 import type * as rubrica_faq from "../rubrica/faq.js";
+import type * as rubrica_mcp from "../rubrica/mcp.js";
+import type * as rubrica_mcpNode from "../rubrica/mcpNode.js";
 import type * as rubrica_media from "../rubrica/media.js";
 import type * as rubrica_pages from "../rubrica/pages.js";
 import type * as rubrica_panel from "../rubrica/panel.js";
@@ -59,11 +61,13 @@ import type * as rubrica_users from "../rubrica/users.js";
 "rubrica/asaas": typeof rubrica_asaas,
 "rubrica/audit": typeof rubrica_audit,
 "rubrica/checkouts": typeof rubrica_checkouts,
+"rubrica/collections": typeof rubrica_collections,
 "rubrica/commerce": typeof rubrica_commerce,
 "rubrica/contacts": typeof rubrica_contacts,
-"rubrica/collections": typeof rubrica_collections,
 "rubrica/contractTemplates": typeof rubrica_contractTemplates,
 "rubrica/faq": typeof rubrica_faq,
+"rubrica/mcp": typeof rubrica_mcp,
+"rubrica/mcpNode": typeof rubrica_mcpNode,
 "rubrica/media": typeof rubrica_media,
 "rubrica/pages": typeof rubrica_pages,
 "rubrica/panel": typeof rubrica_panel,

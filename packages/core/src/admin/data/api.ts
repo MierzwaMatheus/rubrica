@@ -443,6 +443,9 @@ export const api = {
     update: m<{ id: string; patch: Args; unset?: string[] }, null>(name, "update"),
     publish: m<{ id: string }, null>(name, "publish"),
     unpublish: m<{ id: string }, null>(name, "unpublish"),
+    /** Só nas coleções com `schedulable` (posts). */
+    schedule: m<{ id: string; at: number }, null>(name, "schedule"),
+    unschedule: m<{ id: string }, null>(name, "unschedule"),
     reorder: m<{ ids: string[] }, null>(name, "reorder"),
     remove: m<{ id: string }, null>(name, "remove"),
     restore: m<{ id: string }, null>(name, "restore"),

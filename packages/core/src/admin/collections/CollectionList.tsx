@@ -1,6 +1,6 @@
 /** Lista de uma coleção: busca, filtros, ordem, publicar/despublicar, lixeira e restaurar. */
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Pencil, Plus, RotateCcw, Search, Star, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Eye, EyeOff, Pencil, Plus, RotateCcw, Search, Star, Trash2 } from "lucide-react";
 import { can } from "../../convex/lib/roles";
 import { api, type CollectionDoc } from "../data/api";
 import { useMutation, useQuery } from "../data/backend";
@@ -10,6 +10,7 @@ import { Loading } from "../App";
 import { Link, useRouter } from "../lib/router";
 import { toast } from "../lib/toast";
 import { formatDate, plainText } from "../lib/format";
+import { scheduledLabel } from "./schedule";
 import { localeName, usePanel } from "../panel";
 import { Button } from "../ui/button";
 import { Badge, Input, NativeSelect } from "../ui/form";
@@ -97,6 +98,11 @@ function Row({
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {!trash && <Badge variant={doc.published ? "success" : "secondary"}>{doc.published ? "publicado" : "rascunho"}</Badge>}
+        {!trash && !doc.published && typeof doc.scheduledFor === "number" && (
+          <Badge variant="outline" title="Publicação agendada">
+            <CalendarClock /> {scheduledLabel(doc.scheduledFor)}
+          </Badge>
+        )}
         {trash && <Badge variant="destructive">na lixeira</Badge>}
         {doc.featured === true && (
           <Badge variant="outline" title="Em destaque">

@@ -4,7 +4,7 @@
  * publicado, endereço estável, SEO com prévia do Google e lixeira.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Eye, EyeOff, Save, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, CalendarClock, Eye, EyeOff, Save, Trash2, Undo2 } from "lucide-react";
 import { validateFields, type FieldError } from "../../blocks/fields";
 import type { BlockInstance, CaseBrand, RawProject, SeoFields } from "../../content/types";
 import { isValidSlug } from "../../convex/lib/slug";
@@ -32,6 +32,8 @@ import { brandProblems } from "./brand";
 import { allTags, planCreate, planUpdate, suggestSlug } from "./model";
 import { EditingLocaleBar, Section, SeoPanel, SlugPanel, TagsInput } from "./parts";
 import { PlanCheckout, PlanPrice } from "./PlanExtras";
+import { ScheduleDialog } from "./ScheduleDialog";
+import { scheduledLabel } from "./schedule";
 
 const NO_BLOCKS: BlockInstance[] = [];
 
@@ -79,6 +81,8 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
   const update = useMutation(col.update);
   const publish = useMutation(col.publish);
   const unpublish = useMutation(col.unpublish);
+  const schedule = useMutation(col.schedule);
+  const unschedule = useMutation(col.unschedule);
   const remove = useMutation(col.remove);
   const siblings = useQuery(col.list, {});
   const snapshot = useQuery(api.site.snapshot, {});
@@ -90,6 +94,7 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
   const [errors, setErrors] = useState<{ fields: FieldError[]; slug?: string }>({ fields: [] });
   const [busy, setBusy] = useState<"save" | "publish" | "trash" | null>(null);
   const [tab, setTab] = useState("content");
+  const [scheduling, setScheduling] = useState(false);
   // Projeto: corpo do case em blocos e a cara do cliente (o resto do formulário é o de sempre).
   const isProject = config.name === "projects";
   const [selected, setSelected] = useState<string | undefined>();
@@ -98,6 +103,7 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
 
   const isNew = !doc;
   const published = doc?.published ?? false;
+  const scheduledFor = typeof doc?.scheduledFor === "number" ? doc.scheduledFor : undefined;
   const dirty = !sameDraft(draft, base);
   const set = useCallback((key: string, value: unknown) => setDraft((d) => (value === undefined || value === "" ? (({ [key]: _, ...rest }) => (void _, rest))(d) : { ...d, [key]: value })), []);
 
@@ -218,6 +224,35 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
     }
   }
 
+  async function openSchedule() {
+    if (dirty && !(await save())) return;
+    setScheduling(true);
+  }
+
+  async function scheduleAt(at: number): Promise<boolean> {
+    if (!doc) return false;
+    try {
+      await schedule({ id: doc._id, at });
+      toast.success(`Agendado: ${scheduledLabel(at).replace(/^agendado para /, "")}.`);
+      return true;
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return false;
+    }
+  }
+
+  async function cancelSchedule(): Promise<boolean> {
+    if (!doc) return false;
+    try {
+      await unschedule({ id: doc._id });
+      toast.success("Agendamento cancelado: o post continua rascunho.");
+      return true;
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return false;
+    }
+  }
+
   async function trash() {
     if (!doc || !window.confirm(`Mandar “${label}” para a lixeira? ${config.trashNote}`)) return;
     setBusy("trash");
@@ -260,6 +295,11 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
           description={
             <span className="flex flex-wrap items-center gap-2">
               {!isNew && <Badge variant={published ? "success" : "secondary"}>{published ? "publicado" : "rascunho"}</Badge>}
+              {!published && scheduledFor !== undefined && (
+                <Badge variant="outline">
+                  <CalendarClock /> {scheduledLabel(scheduledFor)}
+                </Badge>
+              )}
               {isNew && <Badge variant="secondary">ainda não salvo</Badge>}
               {config.name === "posts" && typeof doc?.publishedAt === "number" && <span>primeira publicação em {formatDate(doc.publishedAt)}</span>}
               {dirty && <Badge variant="warning">mudanças não salvas</Badge>}
@@ -292,8 +332,13 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
                   <Button variant="ghost" size="sm" onClick={trash} disabled={!!busy}>
                     <Trash2 /> Lixeira
                   </Button>
+                  {config.schedulable && !published && (
+                    <Button variant="outline" size="sm" onClick={() => void openSchedule()} disabled={!!busy}>
+                      <CalendarClock /> {scheduledFor !== undefined ? "Agendado" : "Agendar"}
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" onClick={togglePublished} disabled={!!busy}>
-                    {busy === "publish" ? <Spinner /> : published ? <EyeOff /> : <Eye />} {published ? "Despublicar" : "Publicar"}
+                    {busy === "publish" ? <Spinner /> : published ? <EyeOff /> : <Eye />} {published ? "Despublicar" : scheduledFor !== undefined ? "Publicar agora" : "Publicar"}
                   </Button>
                 </>
               )}
@@ -447,6 +492,7 @@ function Editor({ config, doc }: { config: CollectionConfig; doc?: CollectionDoc
           }}
         />
       )}
+      {scheduling && doc && <ScheduleDialog current={scheduledFor} onSchedule={scheduleAt} onUnschedule={cancelSchedule} onClose={() => setScheduling(false)} />}
     </EditorLocaleProvider>
   );
 }
